@@ -1,10 +1,13 @@
-use actix_web::{delete, get, post, put, web, HttpResponse};
 use actix_web::web::{Data, ReqData};
+use actix_web::{delete, get, post, put, web, HttpResponse};
 use log::error;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 
-use crate::search_tags::models::{CreateTagReq, FriendSearchHit, MyTagsResp, SearchFriendsReq, SearchTag, SetMyTagsReq, UpdateTagReq};
+use crate::search_tags::models::{
+    CreateTagReq, FriendSearchHit, MyTagsResp, SearchFriendsReq, SearchTag, SetMyTagsReq,
+    UpdateTagReq,
+};
 use crate::search_tags::service::SearchTagsService;
 use crate::shared::auth::Claims;
 use crate::shared::error::AppError;
@@ -20,7 +23,10 @@ fn unauthorized<T: Serialize>() -> HttpResponse {
 
 fn app_error<T: Serialize>(err: AppError, default_msg: &str) -> HttpResponse {
     let (mut status, message) = match &err {
-        AppError::UnauthorizedError => (HttpResponse::Unauthorized(), "You are not authorized".to_string()),
+        AppError::UnauthorizedError => (
+            HttpResponse::Unauthorized(),
+            "You are not authorized".to_string(),
+        ),
         AppError::NotFoundError(_, _) => (HttpResponse::NotFound(), "Not found".to_string()),
         AppError::BadRequestError(data) => (HttpResponse::BadRequest(), data.clone()),
         other => {
@@ -42,7 +48,11 @@ struct ListQuery {
 }
 
 #[get("/tags")]
-pub async fn list_tags(pool: Data<PgPool>, query: web::Query<ListQuery>, claim: Option<ReqData<Claims>>) -> HttpResponse {
+pub async fn list_tags(
+    pool: Data<PgPool>,
+    query: web::Query<ListQuery>,
+    claim: Option<ReqData<Claims>>,
+) -> HttpResponse {
     let _claims = match claim {
         Some(c) => c.into_inner(),
         None => return unauthorized::<Vec<SearchTag>>(),
@@ -174,7 +184,15 @@ pub async fn admin_update_tag(
         Some(c) => c.into_inner(),
         None => return unauthorized::<SearchTag>(),
     };
-    match SearchTagsService::update(&pool, &claims, path.into_inner(), body.name.clone(), body.kind.clone()).await {
+    match SearchTagsService::update(
+        &pool,
+        &claims,
+        path.into_inner(),
+        body.name.clone(),
+        body.kind.clone(),
+    )
+    .await
+    {
         Ok(tag) => HttpResponse::Ok().json(GenericResp {
             message: "Ok".to_string(),
             server_message: None,

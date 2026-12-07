@@ -20,6 +20,11 @@ FROM debian:bookworm-slim
 
 WORKDIR /usr/local/bin
 
+# Push credentials are mounted at runtime — never baked into the image:
+#   docker run -v /root/vhennus/service-account.json:/usr/local/bin/service-account.json:ro ...
+# The startup log says "FCM push enabled" once the file is present.
+ENV FCM_SERVICE_ACCOUNT=/usr/local/bin/service-account.json
+
 RUN apt-get update && apt-get install -y \
     ca-certificates \
     # The 'libssl3' package (which provides libssl.so.3) is usually installed by default

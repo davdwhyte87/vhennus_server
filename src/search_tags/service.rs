@@ -22,7 +22,9 @@ impl SearchTagsService {
     pub async fn list(pool: &PgPool, kind: Option<String>) -> Result<Vec<SearchTag>, AppError> {
         if let Some(ref k) = kind {
             if normalize_kind(k).is_none() {
-                return Err(AppError::BadRequestError("kind must be 'skill' or 'interest'".to_string()));
+                return Err(AppError::BadRequestError(
+                    "kind must be 'skill' or 'interest'".to_string(),
+                ));
             }
         }
         let normalized = kind.map(|k| normalize_kind(&k).unwrap_or(k));
@@ -31,16 +33,24 @@ impl SearchTagsService {
             .map_err(|e| AppError::BadRequestError(format!("Error listing tags: {}", e)))
     }
 
-    pub async fn create(pool: &PgPool, claim: &Claims, name: String, kind: String) -> Result<SearchTag, AppError> {
+    pub async fn create(
+        pool: &PgPool,
+        claim: &Claims,
+        name: String,
+        kind: String,
+    ) -> Result<SearchTag, AppError> {
         Self::ensure_admin(claim)?;
-        let kind = normalize_kind(&kind)
-            .ok_or_else(|| AppError::BadRequestError("kind must be 'skill' or 'interest'".to_string()))?;
+        let kind = normalize_kind(&kind).ok_or_else(|| {
+            AppError::BadRequestError("kind must be 'skill' or 'interest'".to_string())
+        })?;
         let clean = normalize_name(&name);
         if clean.is_empty() {
             return Err(AppError::BadRequestError("name is required".to_string()));
         }
         if clean.len() > 80 {
-            return Err(AppError::BadRequestError("name is too long (max 80)".to_string()));
+            return Err(AppError::BadRequestError(
+                "name is too long (max 80)".to_string(),
+            ));
         }
         // Return existing row instead of erroring on duplicates.
         if let Ok(Some(existing)) = SearchTagsRepo::find_by_name_kind(pool, &clean, &kind).await {
@@ -49,7 +59,9 @@ impl SearchTagsService {
         let id = format!("{}-{}", kind, Uuid::new_v4());
         SearchTagsRepo::create(pool, &id, &clean, &kind)
             .await
-            .map_err(|e| AppError::BadRequestError(format!("Error creating tag (maybe duplicate): {}", e)))
+            .map_err(|e| {
+                AppError::BadRequestError(format!("Error creating tag (maybe duplicate): {}", e))
+            })
     }
 
     pub async fn update(
@@ -61,10 +73,9 @@ impl SearchTagsService {
     ) -> Result<SearchTag, AppError> {
         Self::ensure_admin(claim)?;
         let kind_norm = match kind {
-            Some(k) => Some(
-                normalize_kind(&k)
-                    .ok_or_else(|| AppError::BadRequestError("kind must be 'skill' or 'interest'".to_string()))?,
-            ),
+            Some(k) => Some(normalize_kind(&k).ok_or_else(|| {
+                AppError::BadRequestError("kind must be 'skill' or 'interest'".to_string())
+            })?),
             None => None,
         };
         let name_norm = match name {
@@ -104,13 +115,19 @@ impl SearchTagsService {
         Ok(MyTagsResp { tag_ids: ids, tags })
     }
 
-    pub async fn set_my_tags(pool: &PgPool, claim: &Claims, tag_ids: Vec<String>) -> Result<MyTagsResp, AppError> {
+    pub async fn set_my_tags(
+        pool: &PgPool,
+        claim: &Claims,
+        tag_ids: Vec<String>,
+    ) -> Result<MyTagsResp, AppError> {
         // Validate ids exist (ignore unknown silently? No — reject to catch stale clients).
         let tags = SearchTagsRepo::get_by_ids(pool, &tag_ids)
             .await
             .map_err(|e| AppError::BadRequestError(format!("Error validating tags: {}", e)))?;
         if tags.len() != tag_ids.len() {
-            return Err(AppError::BadRequestError("One or more selected skills/interests are invalid".to_string()));
+            return Err(AppError::BadRequestError(
+                "One or more selected skills/interests are invalid".to_string(),
+            ));
         }
         let skill_count = tags.iter().filter(|t| t.kind == TAG_KIND_SKILL).count();
         let interest_count = tags.iter().filter(|t| t.kind == TAG_KIND_INTEREST).count();
@@ -176,7 +193,10 @@ impl SearchTagsService {
             idx += 1;
             tag_count += 1;
         }
-        sql.push_str(&format!(" ORDER BY p.name ASC NULLS LAST, p.user_name ASC LIMIT ${}", idx));
+        sql.push_str(&format!(
+            " ORDER BY p.name ASC NULLS LAST, p.user_name ASC LIMIT ${}",
+            idx
+        ));
 
         let like = format!("%{}%", query);
         let mut q = sqlx::query_as::<_, Hit>(&sql).bind(&claim.user_name);
@@ -211,8 +231,10 @@ impl SearchTagsService {
                 let (skills, interests): (Vec<SearchTag>, Vec<SearchTag>) =
                     tags.into_iter().partition(|t| t.kind == TAG_KIND_SKILL);
                 // Keep interests that are kind==interest (partition puts non-skill there, but be explicit)
-                let interests: Vec<SearchTag> =
-                    interests.into_iter().filter(|t| t.kind == TAG_KIND_INTEREST).collect();
+                let interests: Vec<SearchTag> = interests
+                    .into_iter()
+                    .filter(|t| t.kind == TAG_KIND_INTEREST)
+                    .collect();
                 FriendSearchHit {
                     user_name: h.user_name,
                     name: h.name,

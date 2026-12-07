@@ -1,5 +1,5 @@
-use actix_web::{get, web, HttpRequest, HttpResponse};
 use actix_web::web::{Data, ReqData};
+use actix_web::{get, web, HttpRequest, HttpResponse};
 use bigdecimal::{BigDecimal, FromPrimitive};
 use rand::prelude::SliceRandom;
 use rand::thread_rng;
@@ -216,7 +216,12 @@ pub async fn referral_reminder(
         actix_rt::spawn(async move {
             if user.email.is_some() {
                 let email_service = &EmailService::new();
-                match EmailService::send_ref_reminder_email(email_service, user.email.unwrap_or_default()).await {
+                match EmailService::send_ref_reminder_email(
+                    email_service,
+                    user.email.unwrap_or_default(),
+                )
+                .await
+                {
                     Ok(_) => {}
                     Err(err) => {
                         log::error!("email error {}", err);
@@ -253,7 +258,12 @@ pub async fn event_reminder(
         actix_rt::spawn(async move {
             if user.email.is_some() {
                 let email_service = &EmailService::new();
-                match EmailService::send_event_reminder_email(email_service, user.email.unwrap_or_default()).await {
+                match EmailService::send_event_reminder_email(
+                    email_service,
+                    user.email.unwrap_or_default(),
+                )
+                .await
+                {
                     Ok(_) => {}
                     Err(err) => {
                         log::error!("email error {}", err);
@@ -266,11 +276,11 @@ pub async fn event_reminder(
     return HttpResponse::Ok().json(respData);
 }
 
-use handlebars::template::Parameter::Path;
-use std::path::PathBuf;
 use actix_files::NamedFile;
+use handlebars::template::Parameter::Path;
 use http::header::SET_COOKIE;
 use http::HeaderValue;
+use std::path::PathBuf;
 
 #[get("/download/{filename}")]
 pub async fn download_apk(

@@ -15,13 +15,11 @@ use crate::chat::models::{
 };
 use crate::chat::repository::{ChatPairRepo, ChatRepo};
 use crate::profile::service::ProfileService;
-use crate::user::service::FriendRequestService;
-use crate::shared::app_notify::{
-    send_app_notification, FcmMessage, MessagePayload, Notification,
-};
+use crate::shared::app_notify::{send_app_notification, FcmMessage, MessagePayload, Notification};
 use crate::shared::error::ServiceError;
 use crate::shared::general::{get_current_time_stamp, get_time_naive};
 use crate::shared::strings::truncate_string;
+use crate::user::service::FriendRequestService;
 
 pub type UserConnections = Arc<DashMap<String, Session>>;
 
@@ -93,12 +91,8 @@ impl ChatService {
             return Err("You cannot chat with yourself".into());
         }
         // only friends can message each other
-        if !FriendRequestService::are_friends(
-            pool,
-            chat.sender.clone(),
-            chat.receiver.clone(),
-        )
-        .await?
+        if !FriendRequestService::are_friends(pool, chat.sender.clone(), chat.receiver.clone())
+            .await?
         {
             return Err("You must be friends to chat".into());
         }
@@ -195,8 +189,7 @@ impl ChatService {
         ChatRepo::create_chat(pool, &chat).await?;
 
         // update pair
-        ChatPairRepo::update_chat_pair(pool, chat_pair_id.clone(), result.message.clone())
-            .await?;
+        ChatPairRepo::update_chat_pair(pool, chat_pair_id.clone(), result.message.clone()).await?;
         Ok(Self::to_view(pool, result).await)
     }
 
@@ -206,7 +199,10 @@ impl ChatService {
         pair_id: &str,
         reply_to_id: Option<String>,
     ) -> Result<Option<String>, Box<dyn Error>> {
-        let rid = match reply_to_id.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
+        let rid = match reply_to_id
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+        {
             Some(r) => r,
             None => return Ok(None),
         };
@@ -220,14 +216,12 @@ impl ChatService {
 
     async fn to_view(pool: &PgPool, chat: Chat) -> ChatView {
         let reply_to: Option<ChatReplyPreview> = match chat.reply_to_id.clone() {
-            Some(rid) if !rid.trim().is_empty() => ChatRepo::reply_preview_map(
-                pool,
-                &chat.pair_id,
-                std::slice::from_ref(&rid),
-            )
-            .await
-            .unwrap_or_default()
-            .remove(&rid),
+            Some(rid) if !rid.trim().is_empty() => {
+                ChatRepo::reply_preview_map(pool, &chat.pair_id, std::slice::from_ref(&rid))
+                    .await
+                    .unwrap_or_default()
+                    .remove(&rid)
+            }
             _ => None,
         };
         ChatView { chat, reply_to }
@@ -250,10 +244,7 @@ impl ChatService {
         chats
             .into_iter()
             .map(|c| {
-                let reply_to = c
-                    .reply_to_id
-                    .clone()
-                    .and_then(|rid| map.get(&rid).cloned());
+                let reply_to = c.reply_to_id.clone().and_then(|rid| map.get(&rid).cloned());
                 ChatView { chat: c, reply_to }
             })
             .collect()
@@ -285,10 +276,7 @@ impl ChatPairService {
         ChatPairRepo::get_all_my_chat_pairs(pool, user_name).await
     }
 
-    pub async fn find_pair_by_id(
-        pool: &PgPool,
-        id: String,
-    ) -> Result<ChatPair, Box<dyn Error>> {
+    pub async fn find_pair_by_id(pool: &PgPool, id: String) -> Result<ChatPair, Box<dyn Error>> {
         ChatPairRepo::find_chat_pair_by_id(pool, id).await
     }
 
@@ -413,25 +401,24 @@ pub async fn chat_ws_service(
                             created_at: get_time_naive(),
                             updated_at: get_time_naive(),
                         };
-                        let res_chat =
-                            match ChatService::create_chat(pool, chat).await {
-                                Ok(data) => data,
-                                Err(err) => {
-                                    // A bad message must not kill the connection.
-                                    log::error!("error creating chat: {}", err);
-                                    let _ = session
-                                        .text(
-                                            serde_json::json!({
-                                                "type": "error",
-                                                "temp_id": temp_id,
-                                                "message": err.to_string(),
-                                            })
-                                            .to_string(),
-                                        )
-                                        .await;
-                                    continue;
-                                }
-                            };
+                        let res_chat = match ChatService::create_chat(pool, chat).await {
+                            Ok(data) => data,
+                            Err(err) => {
+                                // A bad message must not kill the connection.
+                                log::error!("error creating chat: {}", err);
+                                let _ = session
+                                    .text(
+                                        serde_json::json!({
+                                            "type": "error",
+                                            "temp_id": temp_id,
+                                            "message": err.to_string(),
+                                        })
+                                        .to_string(),
+                                    )
+                                    .await;
+                                continue;
+                            }
+                        };
                         // Ack the sending tab so it can resolve its optimistic row.
                         let _ = session
                             .text(
@@ -462,13 +449,7 @@ pub async fn chat_ws_service(
                         }
                     }
                     ClientFrame::Read { pair_id } => {
-                        match ChatPairService::mark_read(
-                            pool,
-                            user_id.clone(),
-                            pair_id,
-                        )
-                        .await
-                        {
+                        match ChatPairService::mark_read(pool, user_id.clone(), pair_id).await {
                             Ok(_) => push_unread(pool, &sessions, &user_id).await,
                             Err(err) => {
                                 log::error!("error marking read: {}", err);

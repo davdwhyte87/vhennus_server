@@ -5,7 +5,10 @@ use crate::search_tags::models::{normalize_name, SearchTag};
 pub struct SearchTagsRepo;
 
 impl SearchTagsRepo {
-    pub async fn list_all(pool: &PgPool, kind: Option<String>) -> Result<Vec<SearchTag>, sqlx::Error> {
+    pub async fn list_all(
+        pool: &PgPool,
+        kind: Option<String>,
+    ) -> Result<Vec<SearchTag>, sqlx::Error> {
         if let Some(kind) = kind {
             sqlx::query_as::<_, SearchTag>(
                 "SELECT id, name, kind, created_at, updated_at FROM search_tags WHERE kind = $1 ORDER BY name ASC",
@@ -34,7 +37,12 @@ impl SearchTagsRepo {
         .await
     }
 
-    pub async fn create(pool: &PgPool, id: &str, name: &str, kind: &str) -> Result<SearchTag, sqlx::Error> {
+    pub async fn create(
+        pool: &PgPool,
+        id: &str,
+        name: &str,
+        kind: &str,
+    ) -> Result<SearchTag, sqlx::Error> {
         sqlx::query_as::<_, SearchTag>(
             "INSERT INTO search_tags(id, name, kind) VALUES ($1, $2, $3)
              ON CONFLICT (name, kind) DO NOTHING
@@ -47,7 +55,11 @@ impl SearchTagsRepo {
         .await
     }
 
-    pub async fn find_by_name_kind(pool: &PgPool, name: &str, kind: &str) -> Result<Option<SearchTag>, sqlx::Error> {
+    pub async fn find_by_name_kind(
+        pool: &PgPool,
+        name: &str,
+        kind: &str,
+    ) -> Result<Option<SearchTag>, sqlx::Error> {
         sqlx::query_as::<_, SearchTag>(
             "SELECT id, name, kind, created_at, updated_at FROM search_tags WHERE name = $1 AND kind = $2",
         )
@@ -57,7 +69,12 @@ impl SearchTagsRepo {
         .await
     }
 
-    pub async fn update(pool: &PgPool, id: &str, name: Option<&str>, kind: Option<&str>) -> Result<Option<SearchTag>, sqlx::Error> {
+    pub async fn update(
+        pool: &PgPool,
+        id: &str,
+        name: Option<&str>,
+        kind: Option<&str>,
+    ) -> Result<Option<SearchTag>, sqlx::Error> {
         sqlx::query_as::<_, SearchTag>(
             "UPDATE search_tags SET
                name = COALESCE($2, name),
@@ -81,17 +98,23 @@ impl SearchTagsRepo {
         Ok(res.rows_affected() > 0)
     }
 
-    pub async fn get_my_tag_ids(pool: &PgPool, user_name: &str) -> Result<Vec<String>, sqlx::Error> {
-        let rows: Vec<(String,)> = sqlx::query_as(
-            "SELECT tag_id FROM profile_search_tags WHERE profile_user_name = $1",
-        )
-        .bind(user_name)
-        .fetch_all(pool)
-        .await?;
+    pub async fn get_my_tag_ids(
+        pool: &PgPool,
+        user_name: &str,
+    ) -> Result<Vec<String>, sqlx::Error> {
+        let rows: Vec<(String,)> =
+            sqlx::query_as("SELECT tag_id FROM profile_search_tags WHERE profile_user_name = $1")
+                .bind(user_name)
+                .fetch_all(pool)
+                .await?;
         Ok(rows.into_iter().map(|r| r.0).collect())
     }
 
-    pub async fn set_my_tags(pool: &PgPool, user_name: &str, tag_ids: &[String]) -> Result<(), sqlx::Error> {
+    pub async fn set_my_tags(
+        pool: &PgPool,
+        user_name: &str,
+        tag_ids: &[String],
+    ) -> Result<(), sqlx::Error> {
         let mut tx = pool.begin().await?;
         sqlx::query("DELETE FROM profile_search_tags WHERE profile_user_name = $1")
             .bind(user_name)

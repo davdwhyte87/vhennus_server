@@ -36,7 +36,9 @@ impl GroupV2Service {
     ) -> Result<String, AppError> {
         let name = req.name.trim();
         if name.is_empty() || name.len() > 100 {
-            return Err(AppError::BadRequestError("group name must be 1-100 chars".to_string()));
+            return Err(AppError::BadRequestError(
+                "group name must be 1-100 chars".to_string(),
+            ));
         }
         // retry once on invite collision (unique constraint)
         let mut last_err = AppError::DBInsertError;
@@ -78,12 +80,18 @@ impl GroupV2Service {
     ) -> Result<(), AppError> {
         let g = GroupV2Repo::get_group(pool, group_id).await?;
         // owner or group admin may edit info
-        if g.user_name != claim.user_name && !GroupV2Repo::is_group_admin(pool, group_id, &claim.user_name).await.unwrap_or(false) {
+        if g.user_name != claim.user_name
+            && !GroupV2Repo::is_group_admin(pool, group_id, &claim.user_name)
+                .await
+                .unwrap_or(false)
+        {
             return Err(AppError::UnauthorizedError);
         }
         if let Some(n) = req.name.as_deref() {
             if n.trim().is_empty() || n.len() > 100 {
-                return Err(AppError::BadRequestError("group name must be 1-100 chars".to_string()));
+                return Err(AppError::BadRequestError(
+                    "group name must be 1-100 chars".to_string(),
+                ));
             }
         }
         GroupV2Repo::update_group(
@@ -105,7 +113,10 @@ impl GroupV2Service {
     /// Returns "joined" | "requested" | "already".
     pub async fn join(pool: &PgPool, claim: &Claims, group_id: &str) -> Result<String, AppError> {
         let g = GroupV2Repo::get_group(pool, group_id).await?;
-        if GroupV2Repo::is_member(pool, group_id, &claim.user_name).await?.is_some() {
+        if GroupV2Repo::is_member(pool, group_id, &claim.user_name)
+            .await?
+            .is_some()
+        {
             return Ok("already".to_string());
         }
         if g.is_private {
@@ -130,12 +141,17 @@ impl GroupV2Service {
             return Err(AppError::UnauthorizedError);
         }
         if target == g.user_name {
-            return Err(AppError::BadRequestError("Cannot change the owner role".to_string()));
+            return Err(AppError::BadRequestError(
+                "Cannot change the owner role".to_string(),
+            ));
         }
         // target must be a member
         let m = GroupV2Repo::is_member(pool, group_id, target).await?;
         if m.is_none() {
-            return Err(AppError::NotFoundError("member".to_string(), target.to_string()));
+            return Err(AppError::NotFoundError(
+                "member".to_string(),
+                target.to_string(),
+            ));
         }
         match action {
             "promote" => {
@@ -146,13 +162,17 @@ impl GroupV2Service {
                 GroupV2Repo::set_member_role(pool, group_id, target, "member").await?;
                 Ok("member".to_string())
             }
-            _ => Err(AppError::BadRequestError("action must be promote|demote".to_string())),
+            _ => Err(AppError::BadRequestError(
+                "action must be promote|demote".to_string(),
+            )),
         }
     }
 
     // ---------- group calls (audio, single speaker, P2P signaling) ----------
     fn call_inactive(group_id: &str) -> GroupServerFrame {
-        GroupServerFrame::CallState { call: GroupCall::inactive(group_id) }
+        GroupServerFrame::CallState {
+            call: GroupCall::inactive(group_id),
+        }
     }
 
     async fn broadcast_call(
@@ -165,7 +185,9 @@ impl GroupV2Service {
             Some(c) => GroupServerFrame::CallState { call: c.to_state() },
             None => Self::call_inactive(group_id),
         };
-        let Ok(s) = serde_json::to_string(&frame) else { return };
+        let Ok(s) = serde_json::to_string(&frame) else {
+            return;
+        };
         let online = Self::online_in(presence, group_id);
         for u in online {
             for mut sess in Self::sessions_for(sessions, &u) {
@@ -199,7 +221,12 @@ impl GroupV2Service {
         // earliest admin on the call
         let mut admins: Vec<&CallParticipant> = participants
             .iter()
-            .filter(|p| roles.get(&p.user_name).map(|r| r == "owner" || r == "admin").unwrap_or(false))
+            .filter(|p| {
+                roles
+                    .get(&p.user_name)
+                    .map(|r| r == "owner" || r == "admin")
+                    .unwrap_or(false)
+            })
             .collect();
         admins.sort_by(|a, b| a.joined_at.cmp(&b.joined_at));
         if let Some(a) = admins.first() {
@@ -211,7 +238,11 @@ impl GroupV2Service {
         sorted.first().map(|p| p.user_name.clone())
     }
 
-    async fn roles_for(pool: &PgPool, group_id: &str, users: &[String]) -> std::collections::HashMap<String, String> {
+    async fn roles_for(
+        pool: &PgPool,
+        group_id: &str,
+        users: &[String],
+    ) -> std::collections::HashMap<String, String> {
         let mut map = std::collections::HashMap::new();
         for u in users {
             let role = GroupV2Repo::is_member(pool, group_id, u)
@@ -224,7 +255,8 @@ impl GroupV2Service {
         }
         // owner row may be stored on groups table only; ensure owner maps to owner
         if let Ok(g) = GroupV2Repo::get_group(pool, group_id).await {
-            map.entry(g.user_name.clone()).or_insert("owner".to_string());
+            map.entry(g.user_name.clone())
+                .or_insert("owner".to_string());
             // owner is always owner regardless of member row
             map.insert(g.user_name, "owner".to_string());
         }
@@ -276,7 +308,13 @@ impl GroupV2Service {
         };
         let state = call.to_state();
         calls.insert(group_id.to_string(), call);
-        Self::broadcast_call(sessions, presence, group_id, calls.get(group_id).map(|c| c.clone())).await;
+        Self::broadcast_call(
+            sessions,
+            presence,
+            group_id,
+            calls.get(group_id).map(|c| c.clone()),
+        )
+        .await;
         Ok(state)
     }
 
@@ -288,8 +326,13 @@ impl GroupV2Service {
         claim: &Claims,
         group_id: &str,
     ) -> Result<(), AppError> {
-        let is_call_admin = calls.get(group_id).map(|c| c.call_admin == claim.user_name).unwrap_or(false);
-        let is_group_admin = GroupV2Repo::is_group_admin(pool, group_id, &claim.user_name).await.unwrap_or(false);
+        let is_call_admin = calls
+            .get(group_id)
+            .map(|c| c.call_admin == claim.user_name)
+            .unwrap_or(false);
+        let is_group_admin = GroupV2Repo::is_group_admin(pool, group_id, &claim.user_name)
+            .await
+            .unwrap_or(false);
         if !is_call_admin && !is_group_admin {
             return Err(AppError::UnauthorizedError);
         }
@@ -315,9 +358,19 @@ impl GroupV2Service {
             return Err(AppError::BadRequestError("message is empty".to_string()));
         }
         if body.len() > 4000 {
-            return Err(AppError::BadRequestError("message too long (max 4000)".to_string()));
+            return Err(AppError::BadRequestError(
+                "message too long (max 4000)".to_string(),
+            ));
         }
-        let msg = GroupV2Repo::create_message(pool, group_id, &claim.user_name, body, image, reply_to_msg_id).await?;
+        let msg = GroupV2Repo::create_message(
+            pool,
+            group_id,
+            &claim.user_name,
+            body,
+            image,
+            reply_to_msg_id,
+        )
+        .await?;
         Ok(GroupV2Repo::hydrate_message(pool, &msg).await)
     }
 
@@ -337,8 +390,13 @@ impl GroupV2Service {
     }
 
     async fn push_unread(pool: &PgPool, sessions: &GroupSessions, user: &str) {
-        let (total, items) = GroupV2Repo::unread_summary(pool, user).await.unwrap_or((0, vec![]));
-        let frame = GroupServerFrame::Unread { total, groups: items };
+        let (total, items) = GroupV2Repo::unread_summary(pool, user)
+            .await
+            .unwrap_or((0, vec![]));
+        let frame = GroupServerFrame::Unread {
+            total,
+            groups: items,
+        };
         if let Ok(s) = serde_json::to_string(&frame) {
             for mut sess in Self::sessions_for(sessions, user) {
                 let _ = sess.text(s.clone()).await;
@@ -346,7 +404,12 @@ impl GroupV2Service {
         }
     }
 
-    async fn send_offline_batch(pool: &PgPool, group_id: &str, msg: &GroupMessageView, online: &[String]) {
+    async fn send_offline_batch(
+        pool: &PgPool,
+        group_id: &str,
+        msg: &GroupMessageView,
+        online: &[String],
+    ) {
         // members minus online, single query for tokens
         #[derive(sqlx::FromRow)]
         struct Tok {
@@ -397,7 +460,9 @@ impl GroupV2Service {
         user: &str,
     ) {
         let (became_empty, ended) = {
-            let Some(mut call) = calls.get_mut(group_id) else { return };
+            let Some(mut call) = calls.get_mut(group_id) else {
+                return;
+            };
             call.participants.retain(|p| p.user_name != user);
             call.hands.retain(|h| h != user);
             if call.participants.is_empty() {
@@ -411,7 +476,11 @@ impl GroupV2Service {
                 }
                 // call admin left -> elect successor by join order (owner > admin > earliest)
                 if call.call_admin == user {
-                    let users: Vec<String> = call.participants.iter().map(|p| p.user_name.clone()).collect();
+                    let users: Vec<String> = call
+                        .participants
+                        .iter()
+                        .map(|p| p.user_name.clone())
+                        .collect();
                     // drop borrow of call before await: clone needed fields
                     let owner = call.group_owner.clone();
                     let parts = call.participants.clone();
@@ -421,7 +490,12 @@ impl GroupV2Service {
                         if let Some(next) = Self::elect_call_admin(&parts, &owner, &roles) {
                             call.call_admin = next.clone();
                             // if speaker was the leaver or dangling, point mic at new admin
-                            if call.speaker == user || !call.participants.iter().any(|p| p.user_name == call.speaker) {
+                            if call.speaker == user
+                                || !call
+                                    .participants
+                                    .iter()
+                                    .any(|p| p.user_name == call.speaker)
+                            {
                                 call.speaker = next;
                             }
                         }
@@ -433,7 +507,11 @@ impl GroupV2Service {
                     return;
                 }
                 // speaker dangling (removed elsewhere) -> reset to admin
-                if !call.participants.iter().any(|p| p.user_name == call.speaker) {
+                if !call
+                    .participants
+                    .iter()
+                    .any(|p| p.user_name == call.speaker)
+                {
                     call.speaker = call.call_admin.clone();
                     changed = true;
                 }
@@ -464,16 +542,24 @@ impl GroupV2Service {
         pool: &PgPool,
     ) -> Result<(), ActixError> {
         let conn_id = Uuid::new_v4().to_string();
-        sessions.entry(user.clone()).or_default().insert(conn_id.clone(), session.clone());
+        sessions
+            .entry(user.clone())
+            .or_default()
+            .insert(conn_id.clone(), session.clone());
         // auto-join all my groups so background groups still push + badge
         let mut my_groups: Vec<String> = Vec::new();
         if let Ok(ids) = GroupV2Repo::my_group_ids(pool, &user).await {
             for (gid, _, _) in ids {
-                presence.entry(gid.clone()).or_default().insert(user.clone(), ());
+                presence
+                    .entry(gid.clone())
+                    .or_default()
+                    .insert(user.clone(), ());
                 my_groups.push(gid);
             }
         }
-        let joined_frame = GroupServerFrame::Joined { groups: my_groups.clone() };
+        let joined_frame = GroupServerFrame::Joined {
+            groups: my_groups.clone(),
+        };
         if let Ok(s) = serde_json::to_string(&joined_frame) {
             let _ = session.text(s).await;
         }
@@ -495,7 +581,10 @@ impl GroupV2Service {
                             // verify membership before adding to presence
                             match GroupV2Repo::is_member(pool, &group_id, &user).await {
                                 Ok(Some(_)) => {
-                                    presence.entry(group_id.clone()).or_default().insert(user.clone(), ());
+                                    presence
+                                        .entry(group_id.clone())
+                                        .or_default()
+                                        .insert(user.clone(), ());
                                     if !conn_groups.contains(&group_id) {
                                         conn_groups.push(group_id.clone());
                                     }
@@ -516,23 +605,43 @@ impl GroupV2Service {
                                 }
                             }
                         }
-                        GroupClientFrame::Send { temp_id, group_id, message, image, reply_to_msg_id } => {
-                            match Self::send_message(pool, &Claims {
-                                role: String::new(),
-                                email: String::new(),
-                                user_name: user.clone(),
-                                membership: false,
-                                exp: 0,
-                            }, &group_id, message.as_deref(), image.as_deref(), reply_to_msg_id.as_deref()).await {
+                        GroupClientFrame::Send {
+                            temp_id,
+                            group_id,
+                            message,
+                            image,
+                            reply_to_msg_id,
+                        } => {
+                            match Self::send_message(
+                                pool,
+                                &Claims {
+                                    role: String::new(),
+                                    email: String::new(),
+                                    user_name: user.clone(),
+                                    membership: false,
+                                    exp: 0,
+                                },
+                                &group_id,
+                                message.as_deref(),
+                                image.as_deref(),
+                                reply_to_msg_id.as_deref(),
+                            )
+                            .await
+                            {
                                 Ok(view) => {
                                     // ack sender
-                                    let ack = GroupServerFrame::Sent { temp_id: temp_id.clone(), message: view.clone() };
+                                    let ack = GroupServerFrame::Sent {
+                                        temp_id: temp_id.clone(),
+                                        message: view.clone(),
+                                    };
                                     if let Ok(s) = serde_json::to_string(&ack) {
                                         let _ = session.text(s).await;
                                     }
                                     // fan out to every session of every other online member
                                     let online = Self::online_in(&presence, &group_id);
-                                    let new_frame = GroupServerFrame::New { message: view.clone() };
+                                    let new_frame = GroupServerFrame::New {
+                                        message: view.clone(),
+                                    };
                                     if let Ok(s) = serde_json::to_string(&new_frame) {
                                         for u in online.iter() {
                                             if u == &user {
@@ -555,14 +664,19 @@ impl GroupV2Service {
                                     let view_c = view.clone();
                                     let gid_c = group_id.clone();
                                     actix_web::rt::spawn(async move {
-                                        Self::send_offline_batch(&pool_c, &gid_c, &view_c, &online_c).await;
+                                        Self::send_offline_batch(
+                                            &pool_c, &gid_c, &view_c, &online_c,
+                                        )
+                                        .await;
                                     });
                                 }
                                 Err(e) => {
                                     let ef = GroupServerFrame::Error {
                                         temp_id,
                                         message: match e {
-                                            AppError::UnauthorizedError => "You are not a member of this group".to_string(),
+                                            AppError::UnauthorizedError => {
+                                                "You are not a member of this group".to_string()
+                                            }
                                             AppError::BadRequestError(m) => m,
                                             _ => "Failed to send message".to_string(),
                                         },
@@ -574,36 +688,74 @@ impl GroupV2Service {
                             }
                         }
                         GroupClientFrame::Read { group_id, msg_id } => {
-                            let _ = GroupV2Repo::mark_read(pool, &group_id, &user, msg_id.as_deref()).await;
+                            let _ =
+                                GroupV2Repo::mark_read(pool, &group_id, &user, msg_id.as_deref())
+                                    .await;
                             Self::push_unread(pool, &sessions, &user).await;
                         }
                         GroupClientFrame::CallStart { group_id } => {
-                            let claim = Claims { role: String::new(), email: String::new(), user_name: user.clone(), membership: false, exp: 0 };
-                            match Self::call_start(pool, &calls, &sessions, &presence, &claim, &group_id).await {
+                            let claim = Claims {
+                                role: String::new(),
+                                email: String::new(),
+                                user_name: user.clone(),
+                                membership: false,
+                                exp: 0,
+                            };
+                            match Self::call_start(
+                                pool, &calls, &sessions, &presence, &claim, &group_id,
+                            )
+                            .await
+                            {
                                 Ok(_) => {}
                                 Err(_) => {
-                                    let ef = GroupServerFrame::Error { temp_id: None, message: "Cannot start call".to_string() };
+                                    let ef = GroupServerFrame::Error {
+                                        temp_id: None,
+                                        message: "Cannot start call".to_string(),
+                                    };
                                     Self::send_call_to(&sessions, &user, &ef).await;
                                 }
                             }
                         }
                         GroupClientFrame::CallJoin { group_id } => {
-                            if GroupV2Repo::is_member(pool, &group_id, &user).await.unwrap_or(None).is_none() {
-                                let ef = GroupServerFrame::Error { temp_id: None, message: "You are not a member".to_string() };
+                            if GroupV2Repo::is_member(pool, &group_id, &user)
+                                .await
+                                .unwrap_or(None)
+                                .is_none()
+                            {
+                                let ef = GroupServerFrame::Error {
+                                    temp_id: None,
+                                    message: "You are not a member".to_string(),
+                                };
                                 Self::send_call_to(&sessions, &user, &ef).await;
                                 continue;
                             }
                             let Some(mut call) = calls.get_mut(&group_id) else {
-                                let ef = GroupServerFrame::Error { temp_id: None, message: "No active call".to_string() };
+                                let ef = GroupServerFrame::Error {
+                                    temp_id: None,
+                                    message: "No active call".to_string(),
+                                };
                                 Self::send_call_to(&sessions, &user, &ef).await;
                                 continue;
                             };
                             if !call.participants.iter().any(|p| p.user_name == user) {
-                                let role = GroupV2Repo::is_member(pool, &group_id, &user).await.ok().flatten().map(|m| m.role).unwrap_or_else(|| "member".to_string());
-                                call.participants.push(CallParticipant { user_name: user.clone(), joined_at: get_time_naive(), group_role: role });
+                                let role = GroupV2Repo::is_member(pool, &group_id, &user)
+                                    .await
+                                    .ok()
+                                    .flatten()
+                                    .map(|m| m.role)
+                                    .unwrap_or_else(|| "member".to_string());
+                                call.participants.push(CallParticipant {
+                                    user_name: user.clone(),
+                                    joined_at: get_time_naive(),
+                                    group_role: role,
+                                });
                             }
                             // handover on rejoin: owner > earliest admin > earliest joiner
-                            let users: Vec<String> = call.participants.iter().map(|p| p.user_name.clone()).collect();
+                            let users: Vec<String> = call
+                                .participants
+                                .iter()
+                                .map(|p| p.user_name.clone())
+                                .collect();
                             let owner = call.group_owner.clone();
                             let parts = call.participants.clone();
                             drop(call);
@@ -618,11 +770,23 @@ impl GroupV2Service {
                             Self::broadcast_call(&sessions, &presence, &group_id, snapshot).await;
                         }
                         GroupClientFrame::CallLeave { group_id } => {
-                            Self::handle_call_leave(pool, &calls, &sessions, &presence, &group_id, &user).await;
+                            Self::handle_call_leave(
+                                pool, &calls, &sessions, &presence, &group_id, &user,
+                            )
+                            .await;
                         }
                         GroupClientFrame::CallEnd { group_id } => {
-                            let claim = Claims { role: String::new(), email: String::new(), user_name: user.clone(), membership: false, exp: 0 };
-                            let _ = Self::call_end(pool, &calls, &sessions, &presence, &claim, &group_id).await;
+                            let claim = Claims {
+                                role: String::new(),
+                                email: String::new(),
+                                user_name: user.clone(),
+                                membership: false,
+                                exp: 0,
+                            };
+                            let _ = Self::call_end(
+                                pool, &calls, &sessions, &presence, &claim, &group_id,
+                            )
+                            .await;
                         }
                         GroupClientFrame::RaiseHand { group_id } => {
                             if let Some(mut call) = calls.get_mut(&group_id) {
@@ -632,7 +796,13 @@ impl GroupV2Service {
                                     call.version += 1;
                                     let snapshot = call.clone();
                                     drop(call);
-                                    Self::broadcast_call(&sessions, &presence, &group_id, Some(snapshot)).await;
+                                    Self::broadcast_call(
+                                        &sessions,
+                                        &presence,
+                                        &group_id,
+                                        Some(snapshot),
+                                    )
+                                    .await;
                                 }
                             }
                         }
@@ -643,18 +813,27 @@ impl GroupV2Service {
                                     call.version += 1;
                                     let snapshot = call.clone();
                                     drop(call);
-                                    Self::broadcast_call(&sessions, &presence, &group_id, Some(snapshot)).await;
+                                    Self::broadcast_call(
+                                        &sessions,
+                                        &presence,
+                                        &group_id,
+                                        Some(snapshot),
+                                    )
+                                    .await;
                                 }
                             }
                         }
                         GroupClientFrame::GrantMic { group_id, to } => {
                             let allowed = if let Some(call) = calls.get(&group_id) {
                                 let from_ok = call.call_admin == user || call.speaker == user;
-                                let to_in_call = call.participants.iter().any(|p| p.user_name == to);
+                                let to_in_call =
+                                    call.participants.iter().any(|p| p.user_name == to);
                                 // holder may only pass to someone raising hand; call admin may grant to anyone in call
                                 let hands_ok = call.call_admin == user || call.hands.contains(&to);
                                 from_ok && to_in_call && hands_ok
-                            } else { false };
+                            } else {
+                                false
+                            };
                             if allowed {
                                 if let Some(mut call) = calls.get_mut(&group_id) {
                                     call.speaker = to.clone();
@@ -662,47 +841,102 @@ impl GroupV2Service {
                                     call.version += 1;
                                     let snapshot = call.clone();
                                     drop(call);
-                                    Self::broadcast_call(&sessions, &presence, &group_id, Some(snapshot)).await;
+                                    Self::broadcast_call(
+                                        &sessions,
+                                        &presence,
+                                        &group_id,
+                                        Some(snapshot),
+                                    )
+                                    .await;
                                 }
                             } else {
-                                let ef = GroupServerFrame::Error { temp_id: None, message: "Cannot grant mic".to_string() };
+                                let ef = GroupServerFrame::Error {
+                                    temp_id: None,
+                                    message: "Cannot grant mic".to_string(),
+                                };
                                 Self::send_call_to(&sessions, &user, &ef).await;
                             }
                         }
                         GroupClientFrame::RevokeMic { group_id } => {
-                            let allowed = calls.get(&group_id).map(|c| c.call_admin == user).unwrap_or(false);
+                            let allowed = calls
+                                .get(&group_id)
+                                .map(|c| c.call_admin == user)
+                                .unwrap_or(false);
                             if allowed {
                                 if let Some(mut call) = calls.get_mut(&group_id) {
                                     call.speaker = call.call_admin.clone();
                                     call.version += 1;
                                     let snapshot = call.clone();
                                     drop(call);
-                                    Self::broadcast_call(&sessions, &presence, &group_id, Some(snapshot)).await;
+                                    Self::broadcast_call(
+                                        &sessions,
+                                        &presence,
+                                        &group_id,
+                                        Some(snapshot),
+                                    )
+                                    .await;
                                 }
                             } else {
-                                let ef = GroupServerFrame::Error { temp_id: None, message: "Only call admin can take mic".to_string() };
+                                let ef = GroupServerFrame::Error {
+                                    temp_id: None,
+                                    message: "Only call admin can take mic".to_string(),
+                                };
                                 Self::send_call_to(&sessions, &user, &ef).await;
                             }
                         }
                         GroupClientFrame::CallOffer { group_id, to, sdp } => {
                             // only speaker broadcasts offers
-                            let ok = calls.get(&group_id).map(|c| c.speaker == user && c.participants.iter().any(|p| p.user_name == to)).unwrap_or(false);
+                            let ok = calls
+                                .get(&group_id)
+                                .map(|c| {
+                                    c.speaker == user
+                                        && c.participants.iter().any(|p| p.user_name == to)
+                                })
+                                .unwrap_or(false);
                             if ok {
-                                let f = GroupServerFrame::CallOffer { group_id, from: user.clone(), sdp };
+                                let f = GroupServerFrame::CallOffer {
+                                    group_id,
+                                    from: user.clone(),
+                                    sdp,
+                                };
                                 Self::send_call_to(&sessions, &to, &f).await;
                             }
                         }
                         GroupClientFrame::CallAnswer { group_id, to, sdp } => {
-                            let ok = calls.get(&group_id).map(|c| c.participants.iter().any(|p| p.user_name == to) && c.participants.iter().any(|p| p.user_name == user)).unwrap_or(false);
+                            let ok = calls
+                                .get(&group_id)
+                                .map(|c| {
+                                    c.participants.iter().any(|p| p.user_name == to)
+                                        && c.participants.iter().any(|p| p.user_name == user)
+                                })
+                                .unwrap_or(false);
                             if ok {
-                                let f = GroupServerFrame::CallAnswer { group_id, from: user.clone(), sdp };
+                                let f = GroupServerFrame::CallAnswer {
+                                    group_id,
+                                    from: user.clone(),
+                                    sdp,
+                                };
                                 Self::send_call_to(&sessions, &to, &f).await;
                             }
                         }
-                        GroupClientFrame::CallIce { group_id, to, candidate } => {
-                            let ok = calls.get(&group_id).map(|c| c.participants.iter().any(|p| p.user_name == to) && c.participants.iter().any(|p| p.user_name == user)).unwrap_or(false);
+                        GroupClientFrame::CallIce {
+                            group_id,
+                            to,
+                            candidate,
+                        } => {
+                            let ok = calls
+                                .get(&group_id)
+                                .map(|c| {
+                                    c.participants.iter().any(|p| p.user_name == to)
+                                        && c.participants.iter().any(|p| p.user_name == user)
+                                })
+                                .unwrap_or(false);
                             if ok {
-                                let f = GroupServerFrame::CallIce { group_id, from: user.clone(), candidate };
+                                let f = GroupServerFrame::CallIce {
+                                    group_id,
+                                    from: user.clone(),
+                                    candidate,
+                                };
                                 Self::send_call_to(&sessions, &to, &f).await;
                             }
                         }
@@ -739,7 +973,11 @@ impl GroupV2Service {
                 }
             }
             // leave all calls (triggers succession / mic fallback)
-            let in_calls: Vec<String> = calls.iter().filter(|e| e.participants.iter().any(|p| p.user_name == user)).map(|e| e.group_id.clone()).collect();
+            let in_calls: Vec<String> = calls
+                .iter()
+                .filter(|e| e.participants.iter().any(|p| p.user_name == user))
+                .map(|e| e.group_id.clone())
+                .collect();
             for gid in in_calls {
                 Self::handle_call_leave(pool, &calls, &sessions, &presence, &gid, &user).await;
             }

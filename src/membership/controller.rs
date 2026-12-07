@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
-use actix_web::{delete, get, post, put, web, HttpResponse};
 use actix_web::web::{Data, ReqData};
+use actix_web::{delete, get, post, put, web, HttpResponse};
 use log::error;
 use serde::Serialize;
 use sqlx::PgPool;
@@ -65,10 +65,7 @@ fn app_error_response<T: Serialize>(err: AppError, default_msg: &str) -> HttpRes
 
 // GET /membership/questions (never includes is_correct)
 #[get("/questions")]
-pub async fn get_questions(
-    pool: Data<PgPool>,
-    claim: Option<ReqData<Claims>>,
-) -> HttpResponse {
+pub async fn get_questions(pool: Data<PgPool>, claim: Option<ReqData<Claims>>) -> HttpResponse {
     if claim_or_401::<Vec<PublicQuestion>>(claim).is_err() {
         return unauthorized::<Vec<PublicQuestion>>();
     }
@@ -78,10 +75,9 @@ pub async fn get_questions(
             server_message: None,
             data: Some(questions),
         }),
-        Err(err) => app_error_response::<Vec<PublicQuestion>>(
-            err,
-            "Error getting membership questions",
-        ),
+        Err(err) => {
+            app_error_response::<Vec<PublicQuestion>>(err, "Error getting membership questions")
+        }
     }
 }
 
@@ -96,26 +92,19 @@ pub async fn create_application(
         Ok(c) => c,
         Err(resp) => return resp,
     };
-    match MembershipService::create_application(&pool, &claims, body.into_inner())
-        .await
-    {
+    match MembershipService::create_application(&pool, &claims, body.into_inner()).await {
         Ok(app) => HttpResponse::Ok().json(GenericResp {
             message: "Ok".to_string(),
             server_message: None,
             data: Some(app),
         }),
-        Err(err) => {
-            app_error_response::<MembershipApplication>(err, "Error creating application")
-        }
+        Err(err) => app_error_response::<MembershipApplication>(err, "Error creating application"),
     }
 }
 
 // GET /membership/my_application
 #[get("/my_application")]
-pub async fn my_application(
-    pool: Data<PgPool>,
-    claim: Option<ReqData<Claims>>,
-) -> HttpResponse {
+pub async fn my_application(pool: Data<PgPool>, claim: Option<ReqData<Claims>>) -> HttpResponse {
     let claims = match claim_or_401::<MembershipApplication>(claim) {
         Ok(c) => c,
         Err(resp) => return resp,
@@ -126,19 +115,15 @@ pub async fn my_application(
             server_message: None,
             data: app,
         }),
-        Err(err) => app_error_response::<MembershipApplication>(
-            err,
-            "Error getting membership application",
-        ),
+        Err(err) => {
+            app_error_response::<MembershipApplication>(err, "Error getting membership application")
+        }
     }
 }
 
 // GET /membership/status (fresh membership flag + latest application)
 #[get("/status")]
-pub async fn membership_status(
-    pool: Data<PgPool>,
-    claim: Option<ReqData<Claims>>,
-) -> HttpResponse {
+pub async fn membership_status(pool: Data<PgPool>, claim: Option<ReqData<Claims>>) -> HttpResponse {
     let claims = match claim_or_401::<MembershipStatusResp>(claim) {
         Ok(c) => c,
         Err(resp) => return resp,
@@ -149,10 +134,9 @@ pub async fn membership_status(
             server_message: None,
             data: Some(status),
         }),
-        Err(err) => app_error_response::<MembershipStatusResp>(
-            err,
-            "Error getting membership status",
-        ),
+        Err(err) => {
+            app_error_response::<MembershipStatusResp>(err, "Error getting membership status")
+        }
     }
 }
 
@@ -179,9 +163,7 @@ pub async fn submit_answers(
             server_message: None,
             data: Some(app),
         }),
-        Err(err) => {
-            app_error_response::<MembershipApplication>(err, "Error submitting answers")
-        }
+        Err(err) => app_error_response::<MembershipApplication>(err, "Error submitting answers"),
     }
 }
 
@@ -221,8 +203,7 @@ pub async fn get_application(
         Ok(c) => c,
         Err(resp) => return resp,
     };
-    match MembershipService::get_application_detail(&pool, &claims, path.into_inner()).await
-    {
+    match MembershipService::get_application_detail(&pool, &claims, path.into_inner()).await {
         Ok(detail) => HttpResponse::Ok().json(GenericResp {
             message: "Ok".to_string(),
             server_message: None,
@@ -318,10 +299,9 @@ pub async fn admin_list_questions(
             server_message: None,
             data: Some(questions),
         }),
-        Err(err) => app_error_response::<Vec<AdminQuestionView>>(
-            err,
-            "Error listing membership questions",
-        ),
+        Err(err) => {
+            app_error_response::<Vec<AdminQuestionView>>(err, "Error listing membership questions")
+        }
     }
 }
 
@@ -342,10 +322,9 @@ pub async fn admin_create_question(
             server_message: None,
             data: Some(question),
         }),
-        Err(err) => app_error_response::<AdminQuestionView>(
-            err,
-            "Error creating membership question",
-        ),
+        Err(err) => {
+            app_error_response::<AdminQuestionView>(err, "Error creating membership question")
+        }
     }
 }
 
@@ -361,23 +340,17 @@ pub async fn admin_update_question(
         Ok(c) => c,
         Err(resp) => return resp,
     };
-    match MembershipService::update_question(
-        &pool,
-        &claims,
-        path.into_inner(),
-        body.into_inner(),
-    )
-    .await
+    match MembershipService::update_question(&pool, &claims, path.into_inner(), body.into_inner())
+        .await
     {
         Ok(question) => HttpResponse::Ok().json(GenericResp {
             message: "Ok".to_string(),
             server_message: None,
             data: Some(question),
         }),
-        Err(err) => app_error_response::<AdminQuestionView>(
-            err,
-            "Error updating membership question",
-        ),
+        Err(err) => {
+            app_error_response::<AdminQuestionView>(err, "Error updating membership question")
+        }
     }
 }
 
@@ -404,10 +377,7 @@ pub async fn admin_delete_question(
 
 // GET /admin/membership/stats
 #[get("/stats")]
-pub async fn admin_stats(
-    pool: Data<PgPool>,
-    claim: Option<ReqData<Claims>>,
-) -> HttpResponse {
+pub async fn admin_stats(pool: Data<PgPool>, claim: Option<ReqData<Claims>>) -> HttpResponse {
     let claims = match claim_or_401::<AdminStatsResp>(claim) {
         Ok(c) => c,
         Err(resp) => return resp,
@@ -418,18 +388,13 @@ pub async fn admin_stats(
             server_message: None,
             data: Some(stats),
         }),
-        Err(err) => {
-            app_error_response::<AdminStatsResp>(err, "Error getting stats")
-        }
+        Err(err) => app_error_response::<AdminStatsResp>(err, "Error getting stats"),
     }
 }
 
 // GET /admin/membership/users
 #[get("/users")]
-pub async fn admin_list_users(
-    pool: Data<PgPool>,
-    claim: Option<ReqData<Claims>>,
-) -> HttpResponse {
+pub async fn admin_list_users(pool: Data<PgPool>, claim: Option<ReqData<Claims>>) -> HttpResponse {
     let claims = match claim_or_401::<Vec<AdminUserRow>>(claim) {
         Ok(c) => c,
         Err(resp) => return resp,
@@ -440,9 +405,7 @@ pub async fn admin_list_users(
             server_message: None,
             data: Some(users),
         }),
-        Err(err) => {
-            app_error_response::<Vec<AdminUserRow>>(err, "Error listing users")
-        }
+        Err(err) => app_error_response::<Vec<AdminUserRow>>(err, "Error listing users"),
     }
 }
 
@@ -462,9 +425,7 @@ pub async fn admin_get_settings(
             server_message: None,
             data: Some(settings),
         }),
-        Err(err) => {
-            app_error_response::<MembershipSettings>(err, "Error getting settings")
-        }
+        Err(err) => app_error_response::<MembershipSettings>(err, "Error getting settings"),
     }
 }
 
@@ -485,8 +446,6 @@ pub async fn admin_update_settings(
             server_message: None,
             data: Some(settings),
         }),
-        Err(err) => {
-            app_error_response::<MembershipSettings>(err, "Error updating settings")
-        }
+        Err(err) => app_error_response::<MembershipSettings>(err, "Error updating settings"),
     }
 }

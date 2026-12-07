@@ -5,7 +5,8 @@ use uuid::Uuid;
 
 use crate::groups::models::{
     slug_category, DbGroup, GroupCategoryRow, GroupDetail, GroupJoinRequest, GroupMemberRow,
-    GroupMessage, GroupMessageView, GroupReplyPreview, GroupTopic, GroupUnreadItem, JoinRequestView, MyGroupItem,
+    GroupMessage, GroupMessageView, GroupReplyPreview, GroupTopic, GroupUnreadItem,
+    JoinRequestView, MyGroupItem,
 };
 use crate::profile::models::MiniProfile;
 use crate::shared::error::AppError;
@@ -138,15 +139,17 @@ impl GroupV2Repo {
         // ensure rows exist, then replace map
         for cat in categories {
             let cid = slug_category(cat);
-            sqlx::query("INSERT INTO group_categories(id, name) VALUES ($1,$2) ON CONFLICT (id) DO NOTHING")
-                .bind(&cid)
-                .bind(cat.trim())
-                .execute(pool)
-                .await
-                .map_err(|e| {
-                    error!("ensure category error: {}", e);
-                    AppError::DBInsertError
-                })?;
+            sqlx::query(
+                "INSERT INTO group_categories(id, name) VALUES ($1,$2) ON CONFLICT (id) DO NOTHING",
+            )
+            .bind(&cid)
+            .bind(cat.trim())
+            .execute(pool)
+            .await
+            .map_err(|e| {
+                error!("ensure category error: {}", e);
+                AppError::DBInsertError
+            })?;
         }
         sqlx::query("DELETE FROM group_category_map WHERE group_id=$1")
             .bind(group_id)
@@ -168,11 +171,12 @@ impl GroupV2Repo {
                 continue;
             }
             // if the cid did not exist (seeded id differs), resolve by name
-            let row: Option<(String,)> = sqlx::query_as("SELECT id FROM group_categories WHERE lower(name)=lower($1)")
-                .bind(cat.trim())
-                .fetch_optional(pool)
-                .await
-                .unwrap_or(None);
+            let row: Option<(String,)> =
+                sqlx::query_as("SELECT id FROM group_categories WHERE lower(name)=lower($1)")
+                    .bind(cat.trim())
+                    .fetch_optional(pool)
+                    .await
+                    .unwrap_or(None);
             if let Some((real_id,)) = row {
                 if real_id != cid {
                     let _ = sqlx::query("INSERT INTO group_category_map(group_id, category_id) VALUES ($1,$2) ON CONFLICT DO NOTHING")
@@ -212,7 +216,11 @@ impl GroupV2Repo {
     }
 
     // ---------- membership ----------
-    pub async fn is_member(pool: &PgPool, group_id: &str, user: &str) -> Result<Option<GroupMemberRow>, AppError> {
+    pub async fn is_member(
+        pool: &PgPool,
+        group_id: &str,
+        user: &str,
+    ) -> Result<Option<GroupMemberRow>, AppError> {
         let row: Option<GroupMemberRow> = sqlx::query_as::<Postgres, GroupMemberRow>(
             "SELECT group_id, user_name, role, last_read_at, last_read_msg_id, created_at FROM group_members WHERE group_id=$1 AND user_name=$2",
         )
@@ -224,7 +232,12 @@ impl GroupV2Repo {
         Ok(row)
     }
 
-    pub async fn add_member(pool: &PgPool, group_id: &str, user: &str, role: &str) -> Result<(), AppError> {
+    pub async fn add_member(
+        pool: &PgPool,
+        group_id: &str,
+        user: &str,
+        role: &str,
+    ) -> Result<(), AppError> {
         // NOTE: last_read_at is written from the app clock (not DB NOW()):
         // message stamps also come from the app clock, so unread comparisons
         // stay exact regardless of the DB session timezone.
@@ -240,9 +253,16 @@ impl GroupV2Repo {
     }
 
     /// Owner-only role change: member <-> admin. Owner role is immutable here.
-    pub async fn set_member_role(pool: &PgPool, group_id: &str, user: &str, role: &str) -> Result<(), AppError> {
+    pub async fn set_member_role(
+        pool: &PgPool,
+        group_id: &str,
+        user: &str,
+        role: &str,
+    ) -> Result<(), AppError> {
         if role != "admin" && role != "member" {
-            return Err(AppError::BadRequestError("role must be admin|member".to_string()));
+            return Err(AppError::BadRequestError(
+                "role must be admin|member".to_string(),
+            ));
         }
         let r = sqlx::query("UPDATE group_members SET role=$3 WHERE group_id=$1 AND user_name=$2 AND role != 'owner'")
             .bind(group_id)
@@ -255,13 +275,20 @@ impl GroupV2Repo {
                 AppError::DBUpdateError
             })?;
         if r.rows_affected() == 0 {
-            return Err(AppError::NotFoundError("member".to_string(), user.to_string()));
+            return Err(AppError::NotFoundError(
+                "member".to_string(),
+                user.to_string(),
+            ));
         }
         Ok(())
     }
 
     /// Group-level moderator: owner (groups.user_name) or member row role in (owner, admin).
-    pub async fn is_group_admin(pool: &PgPool, group_id: &str, user: &str) -> Result<bool, AppError> {
+    pub async fn is_group_admin(
+        pool: &PgPool,
+        group_id: &str,
+        user: &str,
+    ) -> Result<bool, AppError> {
         let g = Self::get_group(pool, group_id).await?;
         if g.user_name == user {
             return Ok(true);
@@ -272,7 +299,11 @@ impl GroupV2Repo {
         }
     }
 
-    pub async fn remove_member(pool: &PgPool, group_id: &str, user: &str) -> Result<bool, AppError> {
+    pub async fn remove_member(
+        pool: &PgPool,
+        group_id: &str,
+        user: &str,
+    ) -> Result<bool, AppError> {
         let r = sqlx::query("DELETE FROM group_members WHERE group_id=$1 AND user_name=$2")
             .bind(group_id)
             .bind(user)
@@ -285,7 +316,10 @@ impl GroupV2Repo {
         Ok(r.rows_affected() > 0)
     }
 
-    pub async fn list_members(pool: &PgPool, group_id: &str) -> Result<Vec<(GroupMemberRow, Option<MiniProfile>)>, AppError> {
+    pub async fn list_members(
+        pool: &PgPool,
+        group_id: &str,
+    ) -> Result<Vec<(GroupMemberRow, Option<MiniProfile>)>, AppError> {
         let members: Vec<GroupMemberRow> = sqlx::query_as::<Postgres, GroupMemberRow>(
             "SELECT group_id, user_name, role, last_read_at, last_read_msg_id, created_at FROM group_members WHERE group_id=$1 ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END, created_at",
         )
@@ -338,7 +372,10 @@ impl GroupV2Repo {
         Ok(rows)
     }
 
-    pub async fn my_group_ids(pool: &PgPool, user: &str) -> Result<Vec<(String, String, NaiveDateTime)>, AppError> {
+    pub async fn my_group_ids(
+        pool: &PgPool,
+        user: &str,
+    ) -> Result<Vec<(String, String, NaiveDateTime)>, AppError> {
         // (group_id, role, last_read_at)
         let rows: Vec<MyGroupCursor> = sqlx::query_as::<Postgres, MyGroupCursor>(
             "SELECT group_id, role, last_read_at FROM group_members WHERE user_name=$1 ORDER BY created_at DESC",
@@ -347,16 +384,25 @@ impl GroupV2Repo {
         .fetch_all(pool)
         .await
         .map_err(|e| fetch_err("group_members", e))?;
-        Ok(rows.into_iter().map(|r| (r.group_id, r.role, r.last_read_at)).collect())
+        Ok(rows
+            .into_iter()
+            .map(|r| (r.group_id, r.role, r.last_read_at))
+            .collect())
     }
 
-    pub async fn unread_for(pool: &PgPool, group_id: &str, since: &chrono::NaiveDateTime) -> Result<i64, AppError> {
-        let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM group_messages WHERE group_id=$1 AND created_at > $2")
-            .bind(group_id)
-            .bind(since)
-            .fetch_one(pool)
-            .await
-            .map_err(|e| fetch_err("group_messages", e))?;
+    pub async fn unread_for(
+        pool: &PgPool,
+        group_id: &str,
+        since: &chrono::NaiveDateTime,
+    ) -> Result<i64, AppError> {
+        let (n,): (i64,) = sqlx::query_as(
+            "SELECT COUNT(*) FROM group_messages WHERE group_id=$1 AND created_at > $2",
+        )
+        .bind(group_id)
+        .bind(since)
+        .fetch_one(pool)
+        .await
+        .map_err(|e| fetch_err("group_messages", e))?;
         Ok(n)
     }
 
@@ -371,7 +417,10 @@ impl GroupV2Repo {
         Ok(row)
     }
 
-    pub async fn last_message(pool: &PgPool, group_id: &str) -> Result<Option<GroupMessage>, AppError> {
+    pub async fn last_message(
+        pool: &PgPool,
+        group_id: &str,
+    ) -> Result<Option<GroupMessage>, AppError> {
         let row: Option<GroupMessage> = sqlx::query_as::<Postgres, GroupMessage>(
             "SELECT id, group_id, sender, text, image, topic_id, reply_to_msg_id, created_at FROM group_messages WHERE group_id=$1 ORDER BY created_at DESC LIMIT 1",
         )
@@ -437,7 +486,12 @@ impl GroupV2Repo {
     }
 
     // ---------- topics ----------
-    pub async fn create_topic(pool: &PgPool, group_id: &str, title: &str, by: &str) -> Result<GroupTopic, AppError> {
+    pub async fn create_topic(
+        pool: &PgPool,
+        group_id: &str,
+        title: &str,
+        by: &str,
+    ) -> Result<GroupTopic, AppError> {
         if Self::open_topic(pool, group_id).await?.is_some() {
             return Err(AppError::AlreadyExistsError);
         }
@@ -462,7 +516,11 @@ impl GroupV2Repo {
         Ok(t)
     }
 
-    pub async fn close_topic(pool: &PgPool, group_id: &str, topic_id: &str) -> Result<(), AppError> {
+    pub async fn close_topic(
+        pool: &PgPool,
+        group_id: &str,
+        topic_id: &str,
+    ) -> Result<(), AppError> {
         let r = sqlx::query("UPDATE group_topics SET is_open=false, closed_at=NOW() WHERE id=$1 AND group_id=$2 AND is_open=true")
             .bind(topic_id)
             .bind(group_id)
@@ -473,7 +531,10 @@ impl GroupV2Repo {
                 AppError::DBUpdateError
             })?;
         if r.rows_affected() == 0 {
-            return Err(AppError::NotFoundError("topic".to_string(), topic_id.to_string()));
+            return Err(AppError::NotFoundError(
+                "topic".to_string(),
+                topic_id.to_string(),
+            ));
         }
         Ok(())
     }
@@ -489,22 +550,26 @@ impl GroupV2Repo {
     ) -> Result<GroupMessage, AppError> {
         let topic = Self::open_topic(pool, group_id).await?;
         // a reply must reference a message from the same group
-        let reply_to: Option<String> = match reply_to_msg_id.map(str::trim).filter(|s| !s.is_empty()) {
-            Some(rid) => {
-                let quoted: Option<(String, String)> = sqlx::query_as(
-                    "SELECT id, group_id FROM group_messages WHERE id=$1",
-                )
-                .bind(rid)
-                .fetch_optional(pool)
-                .await
-                .map_err(|e| fetch_err("group_messages", e))?;
-                match quoted {
-                    Some((qid, qgid)) if qgid == group_id => Some(qid),
-                    _ => return Err(AppError::BadRequestError("replied message not found".to_string())),
+        let reply_to: Option<String> =
+            match reply_to_msg_id.map(str::trim).filter(|s| !s.is_empty()) {
+                Some(rid) => {
+                    let quoted: Option<(String, String)> =
+                        sqlx::query_as("SELECT id, group_id FROM group_messages WHERE id=$1")
+                            .bind(rid)
+                            .fetch_optional(pool)
+                            .await
+                            .map_err(|e| fetch_err("group_messages", e))?;
+                    match quoted {
+                        Some((qid, qgid)) if qgid == group_id => Some(qid),
+                        _ => {
+                            return Err(AppError::BadRequestError(
+                                "replied message not found".to_string(),
+                            ))
+                        }
+                    }
                 }
-            }
-            None => None,
-        };
+                None => None,
+            };
         // single timestamp for the row and the sender cursor (no self-race)
         let now = get_time_naive();
         let msg = GroupMessage {
@@ -590,7 +655,11 @@ impl GroupV2Repo {
     }
 
     // ---------- join requests ----------
-    pub async fn create_join_request(pool: &PgPool, group_id: &str, user: &str) -> Result<GroupJoinRequest, AppError> {
+    pub async fn create_join_request(
+        pool: &PgPool,
+        group_id: &str,
+        user: &str,
+    ) -> Result<GroupJoinRequest, AppError> {
         let id = Uuid::new_v4().to_string();
         // upsert to pending (re-request after reject allowed)
         sqlx::query(
@@ -614,7 +683,11 @@ impl GroupV2Repo {
         Ok(row)
     }
 
-    pub async fn list_requests(pool: &PgPool, group_id: &str, status: &str) -> Result<Vec<GroupJoinRequest>, AppError> {
+    pub async fn list_requests(
+        pool: &PgPool,
+        group_id: &str,
+        status: &str,
+    ) -> Result<Vec<GroupJoinRequest>, AppError> {
         let rows: Vec<GroupJoinRequest> = sqlx::query_as::<Postgres, GroupJoinRequest>(
             "SELECT id, group_id, user_name, status, created_at FROM group_join_requests WHERE group_id=$1 AND status=$2 ORDER BY created_at DESC",
         )
@@ -626,7 +699,12 @@ impl GroupV2Repo {
         Ok(rows)
     }
 
-    pub async fn resolve_request(pool: &PgPool, group_id: &str, req_id: &str, accept: bool) -> Result<GroupJoinRequest, AppError> {
+    pub async fn resolve_request(
+        pool: &PgPool,
+        group_id: &str,
+        req_id: &str,
+        accept: bool,
+    ) -> Result<GroupJoinRequest, AppError> {
         let req: GroupJoinRequest = sqlx::query_as::<Postgres, GroupJoinRequest>(
             "SELECT id, group_id, user_name, status, created_at FROM group_join_requests WHERE id=$1 AND group_id=$2",
         )
@@ -636,7 +714,9 @@ impl GroupV2Repo {
         .await
         .map_err(|e| fetch_err("group_join_requests", e))?;
         if req.status != "pending" {
-            return Err(AppError::BadRequestError("request already resolved".to_string()));
+            return Err(AppError::BadRequestError(
+                "request already resolved".to_string(),
+            ));
         }
         let status = if accept { "accepted" } else { "rejected" };
         sqlx::query("UPDATE group_join_requests SET status=$1 WHERE id=$2")
@@ -651,11 +731,18 @@ impl GroupV2Repo {
         if accept {
             Self::add_member(pool, group_id, &req.user_name, "member").await?;
         }
-        Ok(GroupJoinRequest { status: status.to_string(), ..req })
+        Ok(GroupJoinRequest {
+            status: status.to_string(),
+            ..req
+        })
     }
 
     // ---------- admin ----------
-    pub async fn admin_list(pool: &PgPool, limit: i64, offset: i64) -> Result<Vec<DbGroup>, AppError> {
+    pub async fn admin_list(
+        pool: &PgPool,
+        limit: i64,
+        offset: i64,
+    ) -> Result<Vec<DbGroup>, AppError> {
         let rows: Vec<DbGroup> = sqlx::query_as::<Postgres, DbGroup>(
             "SELECT id, user_name, name, about, description, is_private, image, invite_code, created_at, updated_at FROM groups ORDER BY created_at DESC LIMIT $1 OFFSET $2",
         )
@@ -679,12 +766,14 @@ impl GroupV2Repo {
 
     pub async fn add_category(pool: &PgPool, name: &str) -> Result<GroupCategoryRow, AppError> {
         let id = slug_category(name);
-        sqlx::query("INSERT INTO group_categories(id, name) VALUES ($1,$2) ON CONFLICT (id) DO NOTHING")
-            .bind(&id)
-            .bind(name.trim())
-            .execute(pool)
-            .await
-            .map_err(db_err)?;
+        sqlx::query(
+            "INSERT INTO group_categories(id, name) VALUES ($1,$2) ON CONFLICT (id) DO NOTHING",
+        )
+        .bind(&id)
+        .bind(name.trim())
+        .execute(pool)
+        .await
+        .map_err(db_err)?;
         let row: GroupCategoryRow = sqlx::query_as::<Postgres, GroupCategoryRow>(
             "SELECT id, name, created_at, updated_at FROM group_categories WHERE id=$1",
         )
@@ -713,7 +802,10 @@ impl GroupV2Repo {
                 AppError::DBDeleteError
             })?;
         if r.rows_affected() == 0 {
-            return Err(AppError::NotFoundError("category".to_string(), id.to_string()));
+            return Err(AppError::NotFoundError(
+                "category".to_string(),
+                id.to_string(),
+            ));
         }
         Ok(())
     }
@@ -724,7 +816,9 @@ impl GroupV2Repo {
         g: &DbGroup,
         viewer: Option<&str>,
     ) -> Result<GroupDetail, AppError> {
-        let cats = Self::group_categories(pool, &g.id).await.unwrap_or_default();
+        let cats = Self::group_categories(pool, &g.id)
+            .await
+            .unwrap_or_default();
         let count = Self::member_count(pool, &g.id).await.unwrap_or(0);
         let topic = Self::open_topic(pool, &g.id).await.unwrap_or(None);
         let (is_member, my_role) = if let Some(u) = viewer {
@@ -768,7 +862,9 @@ impl GroupV2Repo {
         role: &str,
         last_read: &chrono::NaiveDateTime,
     ) -> Result<MyGroupItem, AppError> {
-        let cats = Self::group_categories(pool, &g.id).await.unwrap_or_default();
+        let cats = Self::group_categories(pool, &g.id)
+            .await
+            .unwrap_or_default();
         let count = Self::member_count(pool, &g.id).await.unwrap_or(0);
         let topic = Self::open_topic(pool, &g.id).await.unwrap_or(None);
         let unread = Self::unread_for(pool, &g.id, last_read).await.unwrap_or(0);
@@ -795,13 +891,19 @@ impl GroupV2Repo {
         })
     }
 
-    pub async fn unread_summary(pool: &PgPool, user: &str) -> Result<(i64, Vec<GroupUnreadItem>), AppError> {
+    pub async fn unread_summary(
+        pool: &PgPool,
+        user: &str,
+    ) -> Result<(i64, Vec<GroupUnreadItem>), AppError> {
         let ids = Self::my_group_ids(pool, user).await?;
         let mut items = Vec::new();
         for (gid, _, last_read) in ids {
             let n = Self::unread_for(pool, &gid, &last_read).await.unwrap_or(0);
             if n > 0 {
-                items.push(GroupUnreadItem { group_id: gid, unread: n });
+                items.push(GroupUnreadItem {
+                    group_id: gid,
+                    unread: n,
+                });
             }
         }
         let total = items.len() as i64;

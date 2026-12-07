@@ -80,7 +80,8 @@ impl NotificationRepo {
         Ok((total.count.unwrap_or(0), with_tokens.count.unwrap_or(0)))
     }
 
-    pub async fn mark_read(        pool: &PgPool,
+    pub async fn mark_read(
+        pool: &PgPool,
         user_name: &str,
         ids: Option<&[String]>,
     ) -> Result<(), Box<dyn Error>> {
@@ -96,12 +97,10 @@ impl NotificationRepo {
                 .await?;
             }
             _ => {
-                sqlx::query(
-                    "UPDATE notifications SET is_read = TRUE WHERE user_name = $1",
-                )
-                .bind(user_name)
-                .execute(pool)
-                .await?;
+                sqlx::query("UPDATE notifications SET is_read = TRUE WHERE user_name = $1")
+                    .bind(user_name)
+                    .execute(pool)
+                    .await?;
             }
         }
         Ok(())

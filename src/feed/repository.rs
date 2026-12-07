@@ -103,12 +103,11 @@ impl PostRepo {
         struct Owner {
             user_name: String,
         }
-        let row: Option<Owner> = sqlx::query_as::<_, Owner>(
-            "SELECT user_name FROM posts WHERE id = $1",
-        )
-        .bind(post_id)
-        .fetch_optional(pool)
-        .await?;
+        let row: Option<Owner> =
+            sqlx::query_as::<_, Owner>("SELECT user_name FROM posts WHERE id = $1")
+                .bind(post_id)
+                .fetch_optional(pool)
+                .await?;
         Ok(row.map(|r| r.user_name))
     }
 
@@ -448,12 +447,11 @@ impl PostRepo {
         user_name: &str,
     ) -> Result<PollData, Box<dyn Error>> {
         // Ensure the option belongs to the post.
-        let owner: Option<(String,)> = sqlx::query_as(
-            "SELECT post_id FROM poll_options WHERE id = $1",
-        )
-        .bind(option_id)
-        .fetch_optional(pool)
-        .await?;
+        let owner: Option<(String,)> =
+            sqlx::query_as("SELECT post_id FROM poll_options WHERE id = $1")
+                .bind(option_id)
+                .fetch_optional(pool)
+                .await?;
         match owner {
             Some((owner_post_id,)) if owner_post_id == post_id => {}
             _ => return Err("Poll option does not belong to this post".into()),

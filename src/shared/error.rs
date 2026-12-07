@@ -13,7 +13,7 @@ pub enum ServiceError {
 
     #[error("You are already friends")]
     AlreadyFriends,
-    
+
     #[error("Could not update data")]
     NoUpdatedRow,
 
@@ -33,8 +33,8 @@ pub enum AppError {
 
     #[error("Error error sending blockchain request")]
     BlockChainRequestError,
-    
-    //database errorrs ---- 
+
+    //database errorrs ----
     #[error("Error with database")]
     CreateTransactionError,
     #[error("Error inserting data into db")]
@@ -47,8 +47,7 @@ pub enum AppError {
     FetchDataError,
     #[error("Data already exists in database")]
     AlreadyExistsError,
-    
-    
+
     // http errors
     #[error("Unauthorized action")]
     UnauthorizedError,
@@ -59,5 +58,5 @@ pub enum AppError {
 
     // email errors
     #[error("Error sending email")]
-    SendMailError
+    SendMailError,
 }

@@ -1,10 +1,13 @@
+use crate::shared::auth::decode_token;
+use actix_web::error::ErrorUnauthorized;
+use actix_web::http::Method;
+use actix_web::{
+    dev::{forward_ready, Service, ServiceRequest, ServiceResponse, Transform},
+    Error, HttpMessage,
+};
+use futures_util::future::LocalBoxFuture;
 use std::borrow::Borrow;
 use std::future::{ready, Ready};
-use actix_web::http::Method;
-use actix_web::{dev::{forward_ready, Service, ServiceRequest, ServiceResponse, Transform}, Error, HttpMessage};
-use actix_web::error::ErrorUnauthorized;
-use futures_util::future::LocalBoxFuture;
-use crate::shared::auth::decode_token;
 
 pub struct AuthM;
 
@@ -55,30 +58,18 @@ where
         let header = req.borrow().headers().get("Authorization");
         let header = match header {
             Some(header) => header,
-            None => {
-                return Box::pin(async move {
-                    Err(ErrorUnauthorized("unauthorized"))
-                })
-            }
+            None => return Box::pin(async move { Err(ErrorUnauthorized("unauthorized")) }),
         };
-        
+
         let header_str = match header.to_str() {
             Ok(header) => header,
-            Err(_) => {
-                return Box::pin(async move {
-                    Err(ErrorUnauthorized("unauthorized"))
-                })
-            }
+            Err(_) => return Box::pin(async move { Err(ErrorUnauthorized("unauthorized")) }),
         };
-        
+
         let claim = decode_token(header_str.to_string());
         let claim = match claim {
             Ok(claim) => claim,
-            Err(_) => {
-                return Box::pin(async move {
-                    Err(ErrorUnauthorized("unauthorized"))
-                })
-            }
+            Err(_) => return Box::pin(async move { Err(ErrorUnauthorized("unauthorized")) }),
         };
 
         // Add claim to req extensions

@@ -3,8 +3,8 @@ use std::error::Error;
 use sqlx::PgPool;
 
 use crate::feed::models::{
-    Comment, PollData, Post, PostFeed, PostFeedWithPoll, PostNotificationTarget,
-    PostWithComments, PostWithCommentsAndPoll,
+    Comment, PollData, Post, PostFeed, PostFeedWithPoll, PostNotificationTarget, PostWithComments,
+    PostWithCommentsAndPoll,
 };
 use crate::feed::repository::PostRepo;
 

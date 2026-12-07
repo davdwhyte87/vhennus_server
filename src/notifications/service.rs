@@ -3,7 +3,9 @@ use std::error::Error;
 
 use sqlx::PgPool;
 
-use crate::notifications::models::{BroadcastResp, NotificationItem, PushStatusResp, TestPushResp, UnreadCountResp};
+use crate::notifications::models::{
+    BroadcastResp, NotificationItem, PushStatusResp, TestPushResp, UnreadCountResp,
+};
 use crate::notifications::repository::NotificationRepo;
 use crate::profile::service::ProfileService;
 use crate::shared::app_notify::{send_app_notification, FcmMessage, MessagePayload, Notification};
@@ -74,9 +76,7 @@ impl NotificationService {
         if title.len() > 140 || body.len() > 500 {
             return Err("Title (140) or body (500) too long".into());
         }
-        let link: Option<String> = link
-            .map(|l| l.trim().to_string())
-            .filter(|l| !l.is_empty());
+        let link: Option<String> = link.map(|l| l.trim().to_string()).filter(|l| !l.is_empty());
 
         let profiles = ProfileService::get_all(pool).await?;
         let mut users_notified: i64 = 0;
@@ -158,6 +158,7 @@ impl NotificationService {
             };
 
         let mut push_sent = false;
+        let mut push_error: Option<String> = None;
         if let Some(token) = token.clone() {
             let mut data = HashMap::new();
             data.insert("kind".to_string(), "test".to_string());
@@ -174,7 +175,10 @@ impl NotificationService {
             };
             match send_app_notification(payload).await {
                 Ok(_) => push_sent = true,
-                Err(err) => log::error!("test push FCM error {}", err),
+                Err(err) => {
+                    log::error!("test push FCM error {}", err);
+                    push_error = Some(err.to_string());
+                }
             }
         }
 
@@ -182,6 +186,7 @@ impl NotificationService {
             stored,
             has_token: token.is_some(),
             push_sent,
+            error: push_error,
         })
     }
 
@@ -196,20 +201,21 @@ impl NotificationService {
         link: Option<&str>,
     ) {
         let id = uuid::Uuid::new_v4().to_string();
-        if let Err(err) = NotificationRepo::insert(pool, &id, recipient, kind, title, body, link).await
+        if let Err(err) =
+            NotificationRepo::insert(pool, &id, recipient, kind, title, body, link).await
         {
             log::error!("error storing notification {}", err);
             return;
         }
 
-        let token: Option<String> = match ProfileService::get_profile(pool, recipient.to_owned()).await
-        {
-            Ok(p) => p.app_f_token,
-            Err(err) => {
-                log::error!("error getting profile for push {}", err);
-                None
-            }
-        };
+        let token: Option<String> =
+            match ProfileService::get_profile(pool, recipient.to_owned()).await {
+                Ok(p) => p.app_f_token,
+                Err(err) => {
+                    log::error!("error getting profile for push {}", err);
+                    None
+                }
+            };
 
         if let Some(token) = token {
             let mut data = HashMap::new();

@@ -39,14 +39,14 @@ impl SellOrderRepo {
     ) -> Result<Vec<SellOrder>, Box<dyn Error>> {
         let collection = db.collection::<SellOrder>(SELL_ORDER_COLLECTION);
         let lookup_2 = doc! {
-            "$lookup":
-               {
-                  "from": "BuyOrder",
-                  "localField": "buy_orders_id",
-                  "foreignField": "id",
-                  "as": "buy_orders"
-               }
-            };
+        "$lookup":
+           {
+              "from": "BuyOrder",
+              "localField": "buy_orders_id",
+              "foreignField": "id",
+              "as": "buy_orders"
+           }
+        };
 
         let lookup_1 = doc! {
             "$match":doc! {"user_name": userName}
@@ -67,14 +67,14 @@ impl SellOrderRepo {
     ) -> Result<Vec<SellOrder>, Box<dyn Error>> {
         let collection = db.collection::<SellOrder>(SELL_ORDER_COLLECTION);
         let lookup_2 = doc! {
-            "$lookup":
-               {
-                  "from": "BuyOrder",
-                  "localField": "buy_orders_id",
-                  "foreignField": "id",
-                  "as": "buy_orders"
-               }
-            };
+        "$lookup":
+           {
+              "from": "BuyOrder",
+              "localField": "buy_orders_id",
+              "foreignField": "id",
+              "as": "buy_orders"
+           }
+        };
         let match_1 = doc! {
             "$match":filter
         };
@@ -100,7 +100,10 @@ impl SellOrderRepo {
         return Ok(sell_orders);
     }
 
-    pub async fn get_sell_order_by_id(db: &Database, id: String) -> Result<SellOrder, Box<dyn Error>> {
+    pub async fn get_sell_order_by_id(
+        db: &Database,
+        id: String,
+    ) -> Result<SellOrder, Box<dyn Error>> {
         let collection = db.collection::<SellOrder>(SELL_ORDER_COLLECTION);
         let filter = doc! {"id":id};
         let lookup_2 = doc! {
@@ -160,16 +163,16 @@ impl SellOrderRepo {
         let filter = doc! {"id":sell_order.id.clone()};
         let collection = db.collection::<SellOrder>(SELL_ORDER_COLLECTION);
         let update_data = doc! {"$set":doc! {
-            "buy_orders_id":sell_order.buy_orders_id.to_owned(),
-            "amount":sell_order.amount.to_string(),
-            "min_amount": sell_order.min_amount.to_string(),
-            "max_amount": sell_order.max_amount.to_string(),
-            "is_closed": sell_order.is_closed,
-            "currency": sell_order.currency.to_string(),
-            "updated_at": sell_order.updated_at.to_owned(),
-            "payment_method": sell_order.payment_method.to_owned().to_string(),
-            "payment_method_id": sell_order.payment_method_id.to_owned()
-            }};
+        "buy_orders_id":sell_order.buy_orders_id.to_owned(),
+        "amount":sell_order.amount.to_string(),
+        "min_amount": sell_order.min_amount.to_string(),
+        "max_amount": sell_order.max_amount.to_string(),
+        "is_closed": sell_order.is_closed,
+        "currency": sell_order.currency.to_string(),
+        "updated_at": sell_order.updated_at.to_owned(),
+        "payment_method": sell_order.payment_method.to_owned().to_string(),
+        "payment_method_id": sell_order.payment_method_id.to_owned()
+        }};
 
         let update_res = collection.update_one(filter, update_data).await;
         match update_res {
@@ -238,13 +241,13 @@ impl BuyOrderRepo {
         let filter = doc! {"id":buy_order.id.clone()};
         let collection = db.collection::<BuyOrder>(BUY_ORDER_COLLECTION);
         let update_data = doc! {"$set":doc! {
-            "amount":buy_order.amount.to_owned().to_string(),
-            "is_seller_confirmed":buy_order.is_seller_confirmed,
-            "is_buyer_confirmed": buy_order.is_buyer_confirmed,
-            "is_canceled": buy_order.is_canceled,
-            "is_reported": buy_order.is_reported,
-            "updated_at": chrono::offset::Utc::now().to_string(),
-            }};
+        "amount":buy_order.amount.to_owned().to_string(),
+        "is_seller_confirmed":buy_order.is_seller_confirmed,
+        "is_buyer_confirmed": buy_order.is_buyer_confirmed,
+        "is_canceled": buy_order.is_canceled,
+        "is_reported": buy_order.is_reported,
+        "updated_at": chrono::offset::Utc::now().to_string(),
+        }};
 
         let update_res = collection.update_one(filter, update_data).await;
         match update_res {
@@ -357,7 +360,10 @@ impl PaymentMethodRepo {
         }
     }
 
-    pub async fn delete_user_payment_method(db: &Database, id: String) -> Result<(), Box<dyn Error>> {
+    pub async fn delete_user_payment_method(
+        db: &Database,
+        id: String,
+    ) -> Result<(), Box<dyn Error>> {
         let filter = doc! {"id":id};
         let collection = db.collection::<PaymentMethodData>(PAYMENT_METHOD_COLLECTION);
         let res = collection.delete_one(filter).await;
@@ -395,7 +401,10 @@ impl OrderMessageRepo {
         Ok(data)
     }
 
-    pub async fn get_message(db: &Database, filter: Document) -> Result<Vec<OrderMessage>, Box<dyn Error>> {
+    pub async fn get_message(
+        db: &Database,
+        filter: Document,
+    ) -> Result<Vec<OrderMessage>, Box<dyn Error>> {
         let collection = db.collection::<OrderMessage>(ORDER_MESSAGE_COLLECTION);
 
         let results = collection.find(filter).await;

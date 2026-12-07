@@ -1,26 +1,26 @@
-use std::error::Error;
-use std::fs;
 use awc::Client;
-use base64::Engine;
 use base64::engine::general_purpose;
+use base64::Engine;
 use handlebars::Handlebars;
 use lettre::transport::smtp::authentication::Credentials;
+use std::error::Error;
+use std::fs;
 
-use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
 use lettre::message::header::ContentType;
+use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
 use log::{debug, error};
 use serde_derive::{Deserialize, Serialize};
 
 use crate::shared::config::CONFIG;
 use crate::shared::error::AppError;
 
-pub struct EmailData{
-    pub subject:String,
-    pub to:String,
-    pub body:String
+pub struct EmailData {
+    pub subject: String,
+    pub to: String,
+    pub body: String,
 }
 
-pub struct EmailService{
+pub struct EmailService {
     api_url: String,
     client: reqwest::Client,
 }
@@ -43,7 +43,7 @@ struct EmailDetails {
     to: Vec<RecipientInfo>,
     html: String,
     text: String,
-    auto_plain_text: bool
+    auto_plain_text: bool,
 }
 #[derive(Debug, Serialize)]
 struct RecipientInfo {
@@ -65,7 +65,8 @@ impl EmailService {
     }
 
     async fn get_access_token(&self) -> Result<String, reqwest::Error> {
-        let response = self.client
+        let response = self
+            .client
             .post(&format!("{}/oauth/access_token", self.api_url))
             .form(&[
                 ("grant_type", "client_credentials"),
@@ -99,9 +100,9 @@ impl EmailService {
                 to: vec![RecipientInfo {
                     email: to_email.to_string(),
                 }],
-                html:  general_purpose::STANDARD.encode(html_body),
+                html: general_purpose::STANDARD.encode(html_body),
                 text: html_body.to_string(),
-                auto_plain_text: true
+                auto_plain_text: true,
             },
         };
         //debug!("mail html: {}", html_body);
@@ -119,27 +120,32 @@ impl EmailService {
         match Self::send_email(
             self,
             "kingstonwhyte87@gmail.com",
-            "Donnu", "<h1>kingstonwhyte8787</h1>",).await{
+            "Donnu",
+            "<h1>kingstonwhyte8787</h1>",
+        )
+        .await
+        {
             Ok(_) => Ok(()),
             Err(e) => {
                 error!("{}", e);
-                return Err(AppError::SendMailError)
+                return Err(AppError::SendMailError);
             }
         }
     }
 
-    pub async  fn send_signup_email2(&self, reciever_email:String, code:String)->Result<(), AppError>{
-
+    pub async fn send_signup_email2(
+        &self,
+        reciever_email: String,
+        code: String,
+    ) -> Result<(), AppError> {
         let template_path = "templates/signup_email_template.hbs";
-        let template_content = fs::read_to_string(template_path)
-            .expect("Failed to read email template file");
+        let template_content =
+            fs::read_to_string(template_path).expect("Failed to read email template file");
         #[derive(Serialize)]
         struct EmailContext {
             code: String,
         }
-        let context = EmailContext {
-            code: code.clone(),
-        };
+        let context = EmailContext { code: code.clone() };
 
         let mut handlebars = Handlebars::new();
         handlebars
@@ -149,7 +155,7 @@ impl EmailService {
             .render("email_template", &context)
             .expect("Failed to render template");
 
-        match Self::send_email(&self, &reciever_email,"Vhennus Signup", &rendered_body).await{
+        match Self::send_email(&self, &reciever_email, "Vhennus Signup", &rendered_body).await {
             Ok(_) => Ok(()),
             Err(err) => {
                 error!("{}", err);
@@ -158,18 +164,19 @@ impl EmailService {
         }
     }
 
-    pub async  fn send_reset_password_email2(&self, reciever_email:String, code:String)->Result<(), AppError>{
-
+    pub async fn send_reset_password_email2(
+        &self,
+        reciever_email: String,
+        code: String,
+    ) -> Result<(), AppError> {
         let template_path = "templates/reset_password_email.hbs";
-        let template_content = fs::read_to_string(template_path)
-            .expect("Failed to read email template file");
+        let template_content =
+            fs::read_to_string(template_path).expect("Failed to read email template file");
         #[derive(Serialize)]
         struct EmailContext {
             code: String,
         }
-        let context = EmailContext {
-            code: code.clone(),
-        };
+        let context = EmailContext { code: code.clone() };
 
         let mut handlebars = Handlebars::new();
         handlebars
@@ -179,7 +186,14 @@ impl EmailService {
             .render("email_template", &context)
             .expect("Failed to render template");
 
-        match Self::send_email(&self, &reciever_email,"Vhennus Reset Password", &rendered_body).await{
+        match Self::send_email(
+            &self,
+            &reciever_email,
+            "Vhennus Reset Password",
+            &rendered_body,
+        )
+        .await
+        {
             Ok(_) => Ok(()),
             Err(err) => {
                 error!("{}", err);
@@ -188,23 +202,26 @@ impl EmailService {
         }
     }
 
-
-
-    pub async  fn send_signup_email(reciever_email:String, code:String)->Result<(), Box<dyn Error>>{
-        let mailer:AsyncSmtpTransport<Tokio1Executor> = AsyncSmtpTransport::<Tokio1Executor>::relay("smtp.zoho.com")
-            .unwrap()
-            .credentials(Credentials::new(CONFIG.email.clone(), CONFIG.email_password.clone()))
-            .build();
+    pub async fn send_signup_email(
+        reciever_email: String,
+        code: String,
+    ) -> Result<(), Box<dyn Error>> {
+        let mailer: AsyncSmtpTransport<Tokio1Executor> =
+            AsyncSmtpTransport::<Tokio1Executor>::relay("smtp.zoho.com")
+                .unwrap()
+                .credentials(Credentials::new(
+                    CONFIG.email.clone(),
+                    CONFIG.email_password.clone(),
+                ))
+                .build();
         let template_path = "templates/signup_email_template.hbs";
-        let template_content = fs::read_to_string(template_path)
-            .expect("Failed to read email template file");
+        let template_content =
+            fs::read_to_string(template_path).expect("Failed to read email template file");
         #[derive(Serialize)]
         struct EmailContext {
             code: String,
         }
-        let context = EmailContext {
-            code: code.clone(),
-        };
+        let context = EmailContext { code: code.clone() };
 
         let mut handlebars = Handlebars::new();
         handlebars
@@ -231,21 +248,26 @@ impl EmailService {
         }
     }
 
-    pub async  fn send_reset_password_email(reciever_email:String, code:String)->Result<(), Box<dyn Error>>{
-        let mailer:AsyncSmtpTransport<Tokio1Executor> = AsyncSmtpTransport::<Tokio1Executor>::relay("smtp.zoho.com")
-            .unwrap()
-            .credentials(Credentials::new(CONFIG.email.clone(), CONFIG.email_password.clone()))
-            .build();
+    pub async fn send_reset_password_email(
+        reciever_email: String,
+        code: String,
+    ) -> Result<(), Box<dyn Error>> {
+        let mailer: AsyncSmtpTransport<Tokio1Executor> =
+            AsyncSmtpTransport::<Tokio1Executor>::relay("smtp.zoho.com")
+                .unwrap()
+                .credentials(Credentials::new(
+                    CONFIG.email.clone(),
+                    CONFIG.email_password.clone(),
+                ))
+                .build();
         let template_path = "templates/reset_password_email.hbs";
-        let template_content = fs::read_to_string(template_path)
-            .expect("Failed to read email template file");
+        let template_content =
+            fs::read_to_string(template_path).expect("Failed to read email template file");
         #[derive(Serialize)]
         struct EmailContext {
             code: String,
         }
-        let context = EmailContext {
-            code: code.clone(),
-        };
+        let context = EmailContext { code: code.clone() };
 
         let mut handlebars = Handlebars::new();
         handlebars
@@ -272,11 +294,14 @@ impl EmailService {
         }
     }
 
-    pub async  fn send_membership_approved_email(&self, reciever_email:String, user_name:String)->Result<(), AppError>{
-
+    pub async fn send_membership_approved_email(
+        &self,
+        reciever_email: String,
+        user_name: String,
+    ) -> Result<(), AppError> {
         let template_path = "templates/membership_approved_email.hbs";
-        let template_content = fs::read_to_string(template_path)
-            .expect("Failed to read email template file");
+        let template_content =
+            fs::read_to_string(template_path).expect("Failed to read email template file");
         #[derive(Serialize)]
         struct EmailContext {
             user_name: String,
@@ -293,7 +318,14 @@ impl EmailService {
             .render("email_template", &context)
             .expect("Failed to render template");
 
-        match Self::send_email(&self, &reciever_email,"Welcome to the Civilization — Vhennus Membership Approved", &rendered_body).await{
+        match Self::send_email(
+            &self,
+            &reciever_email,
+            "Welcome to the Civilization — Vhennus Membership Approved",
+            &rendered_body,
+        )
+        .await
+        {
             Ok(_) => Ok(()),
             Err(err) => {
                 error!("{}", err);
@@ -302,16 +334,13 @@ impl EmailService {
         }
     }
 
-    pub async  fn send_ref_reminder_email(&self, reciever_email:String)->Result<(), AppError>{
+    pub async fn send_ref_reminder_email(&self, reciever_email: String) -> Result<(), AppError> {
         let template_path = "templates/ref_reminder.hbs";
-        let template_content = fs::read_to_string(template_path)
-            .expect("Failed to read email template file");
+        let template_content =
+            fs::read_to_string(template_path).expect("Failed to read email template file");
         #[derive(Serialize)]
-        struct EmailContext {
-        }
-        let context = EmailContext {
-
-        };
+        struct EmailContext {}
+        let context = EmailContext {};
 
         let mut handlebars = Handlebars::new();
         handlebars
@@ -321,7 +350,7 @@ impl EmailService {
             .render("email_template", &context)
             .expect("Failed to render template");
 
-        match Self::send_email(&self, &reciever_email,"Referral Reminder", &rendered_body).await{
+        match Self::send_email(&self, &reciever_email, "Referral Reminder", &rendered_body).await {
             Ok(_) => Ok(()),
             Err(err) => {
                 error!("{}", err);
@@ -330,17 +359,13 @@ impl EmailService {
         }
     }
 
-
-    pub async  fn send_event_reminder_email(&self, reciever_email:String)->Result<(), AppError>{
+    pub async fn send_event_reminder_email(&self, reciever_email: String) -> Result<(), AppError> {
         let template_path = "templates/event.hbs";
-        let template_content = fs::read_to_string(template_path)
-            .expect("Failed to read email template file");
+        let template_content =
+            fs::read_to_string(template_path).expect("Failed to read email template file");
         #[derive(Serialize)]
-        struct EmailContext {
-        }
-        let context = EmailContext {
-
-        };
+        struct EmailContext {}
+        let context = EmailContext {};
 
         let mut handlebars = Handlebars::new();
         handlebars
@@ -350,7 +375,7 @@ impl EmailService {
             .render("email_template", &context)
             .expect("Failed to render template");
 
-        match Self::send_email(&self, &reciever_email,"Weekly AMA Session", &rendered_body).await{
+        match Self::send_email(&self, &reciever_email, "Weekly AMA Session", &rendered_body).await {
             Ok(_) => Ok(()),
             Err(err) => {
                 error!("{}", err);
@@ -358,7 +383,6 @@ impl EmailService {
             }
         }
     }
-
 }
 
 // use handlebars::Handlebars;

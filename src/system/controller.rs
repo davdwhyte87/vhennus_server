@@ -73,8 +73,6 @@ pub async fn get_system_data(pool: Data<PgPool>) -> HttpResponse {
 //         data: None
 //     };
 
-
 //     return HttpResponse::Ok().json(respData)
-
 
 // }

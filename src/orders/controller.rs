@@ -8,18 +8,13 @@ use actix_web::{
 use actix_web_validator::Json;
 use bigdecimal::{num_bigint::BigInt, BigDecimal};
 use futures::FutureExt;
-use mongodb::{
-    bson::doc,
-    error::Error,
-    Client, ClientSession,
-};
+use mongodb::{bson::doc, error::Error, Client, ClientSession};
 use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::orders::models::{
-    BuyOrder, CreateBuyOrderReq, CreateOrderMessageReq, CreatePaymentMethodReq,
-    CreateSellOrderReq, Currency, OrderMessage, PaymentMethod, PaymentMethodData, SellOrder,
-    UpdateSellOrderReq,
+    BuyOrder, CreateBuyOrderReq, CreateOrderMessageReq, CreatePaymentMethodReq, CreateSellOrderReq,
+    Currency, OrderMessage, PaymentMethod, PaymentMethodData, SellOrder, UpdateSellOrderReq,
 };
 use crate::orders::repository::{BUY_ORDER_COLLECTION, SELL_ORDER_COLLECTION};
 use crate::orders::service::{
@@ -273,24 +268,24 @@ pub async fn get_single_buy_order(
     };
 
     // get buy otder by id
-    let order = match BuyOrderService::get_single_order_by_id(&database.db, info.id.to_owned()).await
-    {
-        Ok(data) => match data {
-            Some(data) => data,
-            None => {
-                respData.message = "No data found".to_string();
+    let order =
+        match BuyOrderService::get_single_order_by_id(&database.db, info.id.to_owned()).await {
+            Ok(data) => match data {
+                Some(data) => data,
+                None => {
+                    respData.message = "No data found".to_string();
+                    respData.data = None;
+                    respData.server_message = None;
+                    return HttpResponse::BadRequest().json(respData);
+                }
+            },
+            Err(err) => {
+                respData.message = "Error getting buy order".to_string();
                 respData.data = None;
-                respData.server_message = None;
+                respData.server_message = Some(err.to_string());
                 return HttpResponse::BadRequest().json(respData);
             }
-        },
-        Err(err) => {
-            respData.message = "Error getting buy order".to_string();
-            respData.data = None;
-            respData.server_message = Some(err.to_string());
-            return HttpResponse::BadRequest().json(respData);
-        }
-    };
+        };
 
     respData.message = "ok".to_string();
     respData.data = Some(order);
@@ -298,7 +293,10 @@ pub async fn get_single_buy_order(
     return HttpResponse::Ok().json(respData);
 }
 
-pub async fn escrow_to_user(address: String, amount: BigDecimal) -> Result<(), Box<dyn std::error::Error>> {
+pub async fn escrow_to_user(
+    address: String,
+    amount: BigDecimal,
+) -> Result<(), Box<dyn std::error::Error>> {
     // send message to the kuracoin blockchain to create new user
     let kura_coin_server_ip = match env::var("KURACOIN_SERVER_ID") {
         Ok(data) => data.to_owned(),
@@ -626,19 +624,21 @@ pub async fn cancel_buy_order(
 
     // send money back to the sell order
     // get sell order
-    let mut sell_order =
-        match SellOrderService::get_sell_order_by_id(&database.db, buy_order.sell_order_id.to_owned())
-            .await
-        {
-            Ok(data) => data,
-            Err(err) => {
-                log::error!("error getting sell order {}", err);
-                respData.message = "Error cancelling order".to_string();
-                respData.data = None;
-                respData.server_message = Some(err.to_string());
-                return HttpResponse::BadRequest().json(respData);
-            }
-        };
+    let mut sell_order = match SellOrderService::get_sell_order_by_id(
+        &database.db,
+        buy_order.sell_order_id.to_owned(),
+    )
+    .await
+    {
+        Ok(data) => data,
+        Err(err) => {
+            log::error!("error getting sell order {}", err);
+            respData.message = "Error cancelling order".to_string();
+            respData.data = None;
+            respData.server_message = Some(err.to_string());
+            return HttpResponse::BadRequest().json(respData);
+        }
+    };
 
     // return funds to sell order
     sell_order.amount = sell_order.amount + buy_order.amount.to_owned();

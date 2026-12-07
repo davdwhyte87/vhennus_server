@@ -10,7 +10,10 @@ use sqlx::PgPool;
 use std::sync::atomic::{AtomicBool, Ordering};
 use validator::Validate;
 
-use crate::notifications::models::{BroadcastReq, BroadcastResp, MarkReadReq, NotificationItem, PushStatusResp, RegisterTokenReq, TestPushReq, TestPushResp, UnreadCountResp};
+use crate::notifications::models::{
+    BroadcastReq, BroadcastResp, MarkReadReq, NotificationItem, PushStatusResp, RegisterTokenReq,
+    TestPushReq, TestPushResp, UnreadCountResp,
+};
 use crate::notifications::service::NotificationService;
 use crate::shared::auth::Claims;
 use crate::shared::response::GenericResp;
@@ -61,10 +64,7 @@ pub async fn list_notifications(
 }
 
 #[get("/unread_count")]
-pub async fn unread_count(
-    pool: Data<PgPool>,
-    claim: Option<ReqData<Claims>>,
-) -> HttpResponse {
+pub async fn unread_count(pool: Data<PgPool>, claim: Option<ReqData<Claims>>) -> HttpResponse {
     let mut resp = GenericResp::<UnreadCountResp> {
         message: "".to_string(),
         server_message: None,
@@ -166,10 +166,7 @@ pub async fn register_token(
 
 /// Admin visibility into push reach (no per-user data exposed).
 #[get("/status")]
-pub async fn admin_push_status(
-    pool: Data<PgPool>,
-    claim: Option<ReqData<Claims>>,
-) -> HttpResponse {
+pub async fn admin_push_status(pool: Data<PgPool>, claim: Option<ReqData<Claims>>) -> HttpResponse {
     let mut resp = GenericResp::<PushStatusResp> {
         message: "".to_string(),
         server_message: None,
@@ -207,7 +204,8 @@ pub async fn admin_test_push(
     pool: Data<PgPool>,
     req: Json<TestPushReq>,
     claim: Option<ReqData<Claims>>,
-) -> HttpResponse {    let mut resp = GenericResp::<TestPushResp> {
+) -> HttpResponse {
+    let mut resp = GenericResp::<TestPushResp> {
         message: "".to_string(),
         server_message: None,
         data: None,
@@ -276,8 +274,7 @@ pub async fn admin_broadcast(
         resp.message = "Admin only".to_string();
         return HttpResponse::Forbidden().json(resp);
     }
-    match NotificationService::broadcast(&pool, &req.title, &req.body, req.link.as_deref()).await
-    {
+    match NotificationService::broadcast(&pool, &req.title, &req.body, req.link.as_deref()).await {
         Ok(result) => {
             resp.message = format!(
                 "Broadcast sent to {} users ({} pushes)",

@@ -15,7 +15,10 @@ use sqlx::PgPool;
 use uuid::Uuid;
 use validator::{Validate, ValidationErrors};
 
-use crate::feed::models::{Comment, CreateCommentReq, CreatePostReq, PollData, Post, PostFeedWithPoll, PostWithCommentsAndPoll, VotePollReq};
+use crate::feed::models::{
+    Comment, CreateCommentReq, CreatePostReq, PollData, Post, PostFeedWithPoll,
+    PostWithCommentsAndPoll, VotePollReq,
+};
 use crate::feed::service::PostService;
 use crate::notifications::service::NotificationService;
 use crate::orders::controller::escrow_to_user;
@@ -74,8 +77,11 @@ pub async fn create_post(
     let poll_options: Option<Vec<String>> = match &req.poll_options {
         None => None,
         Some(opts) => {
-            let cleaned: Vec<String> =
-                opts.iter().map(|o| o.trim().to_string()).filter(|o| !o.is_empty()).collect();
+            let cleaned: Vec<String> = opts
+                .iter()
+                .map(|o| o.trim().to_string())
+                .filter(|o| !o.is_empty())
+                .collect();
             if cleaned.len() < 2 {
                 respData.message = "Poll needs at least 2 non-empty options".to_string();
                 respData.server_message = None;
@@ -133,10 +139,7 @@ pub async fn create_post(
 }
 
 #[get("/all")]
-pub async fn get_all_posts(
-    pool: Data<PgPool>,
-    claim: Option<ReqData<Claims>>,
-) -> HttpResponse {
+pub async fn get_all_posts(pool: Data<PgPool>, claim: Option<ReqData<Claims>>) -> HttpResponse {
     let mut respData = GenericResp::<Vec<PostFeedWithPoll>> {
         message: "".to_string(),
         server_message: Some("".to_string()),
@@ -171,10 +174,7 @@ pub async fn get_all_posts(
 }
 
 #[get("/allmy")]
-pub async fn get_my_posts(
-    pool: Data<PgPool>,
-    claim: Option<ReqData<Claims>>,
-) -> HttpResponse {
+pub async fn get_my_posts(pool: Data<PgPool>, claim: Option<ReqData<Claims>>) -> HttpResponse {
     let mut respData = GenericResp::<Vec<PostFeedWithPoll>> {
         message: "".to_string(),
         server_message: Some("".to_string()),
@@ -191,7 +191,8 @@ pub async fn get_my_posts(
         }
     };
 
-    let posts = match PostService::get_all_my_posts_with_polls(&pool, claim.user_name.clone()).await {
+    let posts = match PostService::get_all_my_posts_with_polls(&pool, claim.user_name.clone()).await
+    {
         Ok(data) => data,
         Err(err) => {
             log::error!(" error getting posts {}", err.to_string());
@@ -234,7 +235,13 @@ pub async fn get_users_posts(
         }
     };
 
-    let posts = match PostService::get_user_posts_with_polls(&pool, path.user_name.clone(), claim.user_name.clone()).await {
+    let posts = match PostService::get_user_posts_with_polls(
+        &pool,
+        path.user_name.clone(),
+        claim.user_name.clone(),
+    )
+    .await
+    {
         Ok(data) => data,
         Err(err) => {
             log::error!(" error getting posts {}", err.to_string());
@@ -351,16 +358,19 @@ pub async fn get_single_posts(
         }
     };
 
-    let posts = match PostService::get_single_post_with_polls(&pool, path.id.to_owned(), &claim.user_name).await {
-        Ok(data) => data,
-        Err(err) => {
-            log::error!(" error getting post {}", err.to_string());
-            respData.message = "Error getting post".to_string();
-            respData.server_message = Some(err.to_string());
-            respData.data = None;
-            return HttpResponse::BadRequest().json(respData);
-        }
-    };
+    let posts =
+        match PostService::get_single_post_with_polls(&pool, path.id.to_owned(), &claim.user_name)
+            .await
+        {
+            Ok(data) => data,
+            Err(err) => {
+                log::error!(" error getting post {}", err.to_string());
+                respData.message = "Error getting post".to_string();
+                respData.server_message = Some(err.to_string());
+                respData.data = None;
+                return HttpResponse::BadRequest().json(respData);
+            }
+        };
     respData.message = "".to_string();
     respData.server_message = None;
     respData.data = Some(posts);
@@ -388,16 +398,17 @@ pub async fn like_post(
         }
     };
 
-    let liked = match PostService::toggle_like(&pool, path.id.clone(), claim.user_name.clone()).await {
-        Ok(liked) => liked,
-        Err(err) => {
-            log::error!("error updating post {}", err.to_string());
-            respData.message = "Error saving data".to_string();
-            respData.server_message = Some(err.to_string());
-            respData.data = None;
-            return HttpResponse::NotFound().json(respData);
-        }
-    };
+    let liked =
+        match PostService::toggle_like(&pool, path.id.clone(), claim.user_name.clone()).await {
+            Ok(liked) => liked,
+            Err(err) => {
+                log::error!("error updating post {}", err.to_string());
+                respData.message = "Error saving data".to_string();
+                respData.server_message = Some(err.to_string());
+                respData.data = None;
+                return HttpResponse::NotFound().json(respData);
+            }
+        };
     if liked {
         let pool_clone = pool.get_ref().clone();
         let actor = claim.user_name.clone();

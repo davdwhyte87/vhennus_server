@@ -8,13 +8,16 @@ use crate::shared::config::CONFIG;
 use crate::shared::error::AppError;
 use crate::shared::response::BResponse;
 
-pub async fn send_to_blockchain <T:DeserializeOwned, K:Serialize>(req_data:K, url:String) ->Result<BResponse<T>, AppError>{
+pub async fn send_to_blockchain<T: DeserializeOwned, K: Serialize>(
+    req_data: K,
+    url: String,
+) -> Result<BResponse<T>, AppError> {
     // send request
-    let serialized_payload =match serde_json::to_string(&req_data) {
-        Ok(serialized_payload)=>{serialized_payload},
-        Err(err)=>{
+    let serialized_payload = match serde_json::to_string(&req_data) {
+        Ok(serialized_payload) => serialized_payload,
+        Err(err) => {
             error!("{}", err);
-            return Err(AppError::SerializationError)
+            return Err(AppError::SerializationError);
         }
     };
     let client = Client::new();
@@ -26,33 +29,33 @@ pub async fn send_to_blockchain <T:DeserializeOwned, K:Serialize>(req_data:K, ur
         .insert_header(("Content-Type", "application/json")) // Required for FCM
         .send_body(serialized_payload) // Send the serialized struct as JSON
         .await;
-    let res_data= match response {
-        Ok(mut data)=>{
+    let res_data = match response {
+        Ok(mut data) => {
             let bytes = match data.body().await {
                 Ok(b) => b,
                 Err(err) => {
                     error!("Failed to read response body: {}", err);
-                    return Err(AppError::SerializationError)
+                    return Err(AppError::SerializationError);
                 }
             };
 
             // Convert bytes to string
             let raw_text = String::from_utf8_lossy(&bytes).to_string();
             debug!("{}", raw_text);
-            let res:BResponse<T> = match serde_json::from_str(&raw_text) {
-                Ok(d)=>{d},
-                Err(err)=>{
+            let res: BResponse<T> = match serde_json::from_str(&raw_text) {
+                Ok(d) => d,
+                Err(err) => {
                     error!("{}", err);
-                    return Err(AppError::SerializationError)
+                    return Err(AppError::SerializationError);
                 }
             };
             res
-        },
-        Err(err)=>{
+        }
+        Err(err) => {
             error!("blockchian message error {}", err);
-            return Err(AppError::BlockChainRequestError)
+            return Err(AppError::BlockChainRequestError);
         }
     };
-    
-    Ok( res_data )
+
+    Ok(res_data)
 }

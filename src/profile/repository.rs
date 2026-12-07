@@ -7,53 +7,64 @@ use crate::profile::models::{MiniProfile, Profile, ProfileWithFriends};
 pub struct ProfileRepo;
 
 impl ProfileRepo {
-
-    pub async fn get_profile(pool:&PgPool, xuser_name:String)->Result<Profile, Box<dyn Error>>{
-        let profile = sqlx::query_as!(Profile,
-            "SELECT * FROM profiles WHERE user_name = $1", xuser_name)
-            .fetch_one(pool)
-            .await;
-        let profile = match profile{
-            Ok(profile)=>profile,
-            Err(err)=>{
+    pub async fn get_profile(pool: &PgPool, xuser_name: String) -> Result<Profile, Box<dyn Error>> {
+        let profile = sqlx::query_as!(
+            Profile,
+            "SELECT * FROM profiles WHERE user_name = $1",
+            xuser_name
+        )
+        .fetch_one(pool)
+        .await;
+        let profile = match profile {
+            Ok(profile) => profile,
+            Err(err) => {
                 return Err(Box::new(err));
             }
         };
         return Ok(profile);
     }
 
-    pub async fn get_profile_with_friend(pool:&PgPool, xuser_name:String)->Result<ProfileWithFriends, Box<dyn Error>>{
-
-        let profile = sqlx::query_as!(Profile,
-            "SELECT * FROM profiles WHERE user_name = $1", xuser_name)
-            .fetch_one(pool)
-            .await;
-        let profile = match profile{
-            Ok(profile)=>profile,
-            Err(err)=>{
+    pub async fn get_profile_with_friend(
+        pool: &PgPool,
+        xuser_name: String,
+    ) -> Result<ProfileWithFriends, Box<dyn Error>> {
+        let profile = sqlx::query_as!(
+            Profile,
+            "SELECT * FROM profiles WHERE user_name = $1",
+            xuser_name
+        )
+        .fetch_one(pool)
+        .await;
+        let profile = match profile {
+            Ok(profile) => profile,
+            Err(err) => {
                 return Err(Box::new(err));
             }
         };
-        
-        
-        let friends = sqlx::query_as!(MiniProfile,
-        "SELECT p.user_name, p.image, p.bio, p.name FROM profiles p
+
+        let friends = sqlx::query_as!(
+            MiniProfile,
+            "SELECT p.user_name, p.image, p.bio, p.name FROM profiles p
          JOIN friends f ON p.user_name = f.friend_username OR p.user_name = f.user_username
          WHERE (f.user_username = $1 OR f.friend_username = $1) 
            AND p.user_name <> $1
-        ", xuser_name).fetch_all(pool).await?;
-        
-        let result = ProfileWithFriends{profile, friends};
+        ",
+            xuser_name
+        )
+        .fetch_all(pool)
+        .await?;
+
+        let result = ProfileWithFriends { profile, friends };
         return Ok(result);
     }
 
     pub async fn update_profile(
         pool: &PgPool,
-        profile:Profile
+        profile: Profile,
     ) -> Result<MiniProfile, Box<dyn Error>> {
         let updated_profile = sqlx::query_as!(
-        MiniProfile,
-        "UPDATE profiles
+            MiniProfile,
+            "UPDATE profiles
          SET 
              name = COALESCE($2, name),
              bio = COALESCE($3, bio),
@@ -88,16 +99,19 @@ impl ProfileRepo {
             profile.date_of_birth,
             profile.current_country
         )
-            .fetch_one(pool)
-            .await?;
-        return Ok(updated_profile)
+        .fetch_one(pool)
+        .await?;
+        return Ok(updated_profile);
     }
 
-    pub async fn search_users(pool: &PgPool, search_term: String) -> Result<Vec<MiniProfile>, Box<dyn std::error::Error>> {
+    pub async fn search_users(
+        pool: &PgPool,
+        search_term: String,
+    ) -> Result<Vec<MiniProfile>, Box<dyn std::error::Error>> {
         let query_param = format!("%{}%", search_term); // Add wildcard for partial match
 
         let profiles = sqlx::query_as!(
-        MiniProfile,
+            MiniProfile,
             "SELECT user_name, name, bio, image 
              FROM profiles
              WHERE user_name ILIKE $1 
@@ -105,53 +119,56 @@ impl ProfileRepo {
                 OR bio ILIKE $1",
             query_param
         )
-            .fetch_all(pool)
-            .await?;
+        .fetch_all(pool)
+        .await?;
 
         Ok(profiles)
     }
 
-
     pub async fn user_exists(pool: &PgPool, user_name: &str) -> Result<bool, sqlx::Error> {
         let exists = sqlx::query_scalar!(
-        "SELECT EXISTS (SELECT 1 FROM users WHERE user_name = $1)",
-        user_name
+            "SELECT EXISTS (SELECT 1 FROM users WHERE user_name = $1)",
+            user_name
         )
-            .fetch_one(pool)
-            .await?;
+        .fetch_one(pool)
+        .await?;
 
         Ok(exists.unwrap_or(false))
     }
 
     pub async fn profile_exists(pool: &PgPool, user_name: &str) -> Result<bool, sqlx::Error> {
         let exists = sqlx::query_scalar!(
-        "SELECT EXISTS (SELECT 1 FROM profiles WHERE user_name = $1)",
-        user_name
-    )
-            .fetch_one(pool)
-            .await?;
+            "SELECT EXISTS (SELECT 1 FROM profiles WHERE user_name = $1)",
+            user_name
+        )
+        .fetch_one(pool)
+        .await?;
 
         Ok(exists.unwrap_or(false))
     }
-    
-    
-    pub async fn friend_suggestion(pool:&PgPool) ->Result<Vec<MiniProfile>, Box<dyn Error>> {
-        let suggestions = sqlx::query_as!(MiniProfile, "
+
+    pub async fn friend_suggestion(pool: &PgPool) -> Result<Vec<MiniProfile>, Box<dyn Error>> {
+        let suggestions = sqlx::query_as!(
+            MiniProfile,
+            "
             SELECT user_name, name, bio, image 
             FROM profiles 
             WHERE name IS NOT NULL AND bio IS NOT NULL 
             ORDER BY RANDOM() 
             LIMIT 10;
-        ").fetch_all(pool).await?;
-        
+        "
+        )
+        .fetch_all(pool)
+        .await?;
+
         Ok(suggestions)
     }
 
-    pub async fn get_all(pool:&PgPool)->Result<Vec<Profile>, Box<dyn Error>>{
-        let profiles =match  sqlx::query_as!(Profile, 
-        "SELECT * FROM profiles")
+    pub async fn get_all(pool: &PgPool) -> Result<Vec<Profile>, Box<dyn Error>> {
+        let profiles = match sqlx::query_as!(Profile, "SELECT * FROM profiles")
             .fetch_all(pool)
-            .await{
+            .await
+        {
             Ok(opt) => opt,
             Err(err) => {
                 return Err(Box::new(err));
@@ -160,33 +177,45 @@ impl ProfileRepo {
         return Ok(profiles);
     }
 
-    pub async fn set_membership(pool:&PgPool, xuser_name:String, is_member:bool)->Result<(), Box<dyn Error>>{
+    pub async fn set_membership(
+        pool: &PgPool,
+        xuser_name: String,
+        is_member: bool,
+    ) -> Result<(), Box<dyn Error>> {
         sqlx::query!(
             "UPDATE profiles SET membership = $2, updated_at = NOW() WHERE user_name = $1",
-            xuser_name, is_member)
-            .execute(pool)
-            .await?;
+            xuser_name,
+            is_member
+        )
+        .execute(pool)
+        .await?;
         return Ok(());
     }
 
-    pub async fn set_phone_number(pool:&PgPool, xuser_name:String, phone:String)->Result<(), Box<dyn Error>>{
+    pub async fn set_phone_number(
+        pool: &PgPool,
+        xuser_name: String,
+        phone: String,
+    ) -> Result<(), Box<dyn Error>> {
         sqlx::query!(
             "UPDATE profiles SET phone_number = $2, updated_at = NOW() WHERE user_name = $1",
-            xuser_name, phone)
-            .execute(pool)
-            .await?;
+            xuser_name,
+            phone
+        )
+        .execute(pool)
+        .await?;
         return Ok(());
     }
 
     pub async fn update_contact_info(
-        pool:&PgPool,
-        xuser_name:String,
-        phone:Option<String>,
-        country_of_origin:Option<String>,
-        state_of_origin:Option<String>,
-        date_of_birth:Option<chrono::NaiveDate>,
-        current_country:Option<String>,
-    )->Result<(), Box<dyn Error>>{
+        pool: &PgPool,
+        xuser_name: String,
+        phone: Option<String>,
+        country_of_origin: Option<String>,
+        state_of_origin: Option<String>,
+        date_of_birth: Option<chrono::NaiveDate>,
+        current_country: Option<String>,
+    ) -> Result<(), Box<dyn Error>> {
         sqlx::query!(
             "UPDATE profiles
              SET phone_number = COALESCE($2, phone_number),
@@ -196,9 +225,15 @@ impl ProfileRepo {
                  current_country = COALESCE($6, current_country),
                  updated_at = NOW()
              WHERE user_name = $1",
-            xuser_name, phone, country_of_origin, state_of_origin, date_of_birth, current_country)
-            .execute(pool)
-            .await?;
+            xuser_name,
+            phone,
+            country_of_origin,
+            state_of_origin,
+            date_of_birth,
+            current_country
+        )
+        .execute(pool)
+        .await?;
         return Ok(());
     }
 }

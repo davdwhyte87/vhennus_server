@@ -5,9 +5,7 @@ use mongodb::results::InsertOneResult;
 use mongodb::Database;
 
 use crate::orders::models::{BuyOrder, OrderMessage, PaymentMethodData, SellOrder};
-use crate::orders::repository::{
-    BuyOrderRepo, OrderMessageRepo, PaymentMethodRepo, SellOrderRepo,
-};
+use crate::orders::repository::{BuyOrderRepo, OrderMessageRepo, PaymentMethodRepo, SellOrderRepo};
 
 pub struct SellOrderService;
 

@@ -27,18 +27,14 @@ impl AppScheduler {
     pub async fn build(pool: PgPool) -> anyhow::Result<Self> {
         let sched = JobScheduler::new().await?;
         let p1 = pool.clone();
-        let job1 = Job::new_async_tz(
-            "0 45 1 * * * *",
-            Local,
-            move |_uuid, _l| {
-                let p1 = p1.clone();
-                Box::pin(async move {
-                    log::info!("[Job 1] daily at 22:00: {}", chrono::Local::now());
-                    // your daily notify…
-                    Self::morning_jobs(p1).await
-                })
-            },
-        )?;
+        let job1 = Job::new_async_tz("0 45 1 * * * *", Local, move |_uuid, _l| {
+            let p1 = p1.clone();
+            Box::pin(async move {
+                log::info!("[Job 1] daily at 22:00: {}", chrono::Local::now());
+                // your daily notify…
+                Self::morning_jobs(p1).await
+            })
+        })?;
         sched.add(job1).await?;
 
         Ok(Self { inner: sched })

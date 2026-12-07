@@ -65,4 +65,8 @@ pub struct TestPushResp {
     pub stored: bool,
     pub has_token: bool,
     pub push_sent: bool,
+    /// Exact FCM/credential failure, when `push_sent` is false and a token
+    /// exists. Shown in the admin UI so a missing service account is not
+    /// mistaken for a device problem.
+    pub error: Option<String>,
 }

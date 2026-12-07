@@ -24,9 +24,7 @@ impl MembershipService {
         Ok(())
     }
 
-    pub async fn get_public_questions(
-        pool: &PgPool,
-    ) -> Result<Vec<PublicQuestion>, AppError> {
+    pub async fn get_public_questions(pool: &PgPool) -> Result<Vec<PublicQuestion>, AppError> {
         let questions = MembershipRepo::get_all_questions(pool).await?;
         let ids: Vec<String> = questions.iter().map(|q| q.id.clone()).collect();
         let options = MembershipRepo::get_options_for_questions(pool, &ids).await?;
@@ -79,10 +77,7 @@ impl MembershipService {
             .await
             .map_err(|err| {
                 error!("error getting profile for membership: {}", err);
-                AppError::NotFoundError(
-                    "profiles".to_string(),
-                    claim.user_name.clone(),
-                )
+                AppError::NotFoundError("profiles".to_string(), claim.user_name.clone())
             })?;
         if profile.membership {
             return Err(AppError::BadRequestError(
@@ -92,27 +87,37 @@ impl MembershipService {
         if let Some(pending) =
             MembershipRepo::get_pending_by_user(pool, claim.user_name.clone()).await?
         {
-            error!(
-                "duplicate membership application for {}",
-                claim.user_name
-            );
+            error!("duplicate membership application for {}", claim.user_name);
             let _ = pending;
             return Err(AppError::AlreadyExistsError);
         }
 
-        let phone = body.phone_number.clone()
+        let phone = body
+            .phone_number
+            .clone()
             .map(|p| p.trim().to_string())
             .filter(|p| !p.is_empty());
-        let country = body.country_of_origin.clone()
+        let country = body
+            .country_of_origin
+            .clone()
             .map(|c| c.trim().to_string())
             .filter(|c| !c.is_empty());
-        let state = body.state_of_origin.clone()
+        let state = body
+            .state_of_origin
+            .clone()
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
-        let current_country = body.current_country.clone()
+        let current_country = body
+            .current_country
+            .clone()
             .map(|c| c.trim().to_string())
             .filter(|c| !c.is_empty());
-        if phone.is_some() || country.is_some() || state.is_some() || body.date_of_birth.is_some() || current_country.is_some() {
+        if phone.is_some()
+            || country.is_some()
+            || state.is_some()
+            || body.date_of_birth.is_some()
+            || current_country.is_some()
+        {
             ProfileService::update_contact_info(
                 pool,
                 claim.user_name.clone(),
@@ -149,13 +154,9 @@ impl MembershipService {
             .await
             .map_err(|err| {
                 error!("error getting profile for membership status: {}", err);
-                AppError::NotFoundError(
-                    "profiles".to_string(),
-                    claim.user_name.clone(),
-                )
+                AppError::NotFoundError("profiles".to_string(), claim.user_name.clone())
             })?;
-        let application =
-            MembershipRepo::get_latest_by_user(pool, claim.user_name.clone()).await?;
+        let application = MembershipRepo::get_latest_by_user(pool, claim.user_name.clone()).await?;
         let paused = MembershipRepo::are_applications_paused(pool).await?;
         Ok(crate::membership::models::MembershipStatusResp {
             is_member: profile.membership,
@@ -193,8 +194,7 @@ impl MembershipService {
             .map(|q| q.id.clone())
             .collect();
         let known: HashSet<String> = questions.iter().map(|q| q.id.clone()).collect();
-        let answered: HashSet<String> =
-            answers.iter().map(|a| a.question_id.clone()).collect();
+        let answered: HashSet<String> = answers.iter().map(|a| a.question_id.clone()).collect();
         for qid in &answered {
             if !known.contains(qid) {
                 return Err(AppError::BadRequestError(format!(
@@ -213,8 +213,7 @@ impl MembershipService {
         }
 
         // Every option must belong to its claimed question; score = #correct.
-        let option_ids: Vec<String> =
-            answers.iter().map(|a| a.option_id.clone()).collect();
+        let option_ids: Vec<String> = answers.iter().map(|a| a.option_id.clone()).collect();
         let options = MembershipRepo::get_options_by_ids(pool, &option_ids).await?;
         if options.len() != option_ids.len() {
             return Err(AppError::BadRequestError(
@@ -284,8 +283,7 @@ impl MembershipService {
     ) -> Result<AdminApplicationDetail, AppError> {
         Self::ensure_admin(claim)?;
         let application =
-            MembershipRepo::get_application_with_contact(pool, application_id.clone())
-                .await?;
+            MembershipRepo::get_application_with_contact(pool, application_id.clone()).await?;
         let rows = MembershipRepo::get_answer_details(pool, application_id).await?;
         let total = rows.len() as i64;
         let answers = rows
@@ -347,10 +345,7 @@ impl MembershipService {
                         error!("error sending membership approval email: {}", err);
                     }
                 } else {
-                    error!(
-                        "no email on record for approved member {}",
-                        app.user_name
-                    );
+                    error!("no email on record for approved member {}", app.user_name);
                 }
             }
             Ok(None) => {
@@ -400,12 +395,7 @@ impl MembershipService {
                 "Only submitted applications can be taken to under review".to_string(),
             ));
         }
-        MembershipRepo::mark_under_review(
-            pool,
-            application_id,
-            claim.user_name.clone(),
-        )
-        .await
+        MembershipRepo::mark_under_review(pool, application_id, claim.user_name.clone()).await
     }
 
     // ---------- Admin: questions ----------
@@ -463,23 +453,16 @@ impl MembershipService {
 
     // ---------- Admin: dashboard ----------
 
-    pub async fn get_stats(
-        pool: &PgPool,
-        claim: &Claims,
-    ) -> Result<AdminStatsResp, AppError> {
+    pub async fn get_stats(pool: &PgPool, claim: &Claims) -> Result<AdminStatsResp, AppError> {
         Self::ensure_admin(claim)?;
-        let (total_users, total_members) =
-            MembershipRepo::get_user_stats(pool).await?;
+        let (total_users, total_members) = MembershipRepo::get_user_stats(pool).await?;
         Ok(AdminStatsResp {
             total_users,
             total_members,
         })
     }
 
-    pub async fn list_users(
-        pool: &PgPool,
-        claim: &Claims,
-    ) -> Result<Vec<AdminUserRow>, AppError> {
+    pub async fn list_users(pool: &PgPool, claim: &Claims) -> Result<Vec<AdminUserRow>, AppError> {
         Self::ensure_admin(claim)?;
         MembershipRepo::list_users_admin(pool).await
     }

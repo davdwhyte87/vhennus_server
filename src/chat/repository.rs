@@ -200,7 +200,9 @@ impl ChatPairRepo {
              VALUES ($1, $2, $3)
              ON CONFLICT (pair_id, user_name)
              DO UPDATE SET last_read_at = $3",
-            pair_id, user_name, now
+            pair_id,
+            user_name,
+            now
         )
         .execute(pool)
         .await?;

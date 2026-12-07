@@ -1,167 +1,164 @@
-use std::sync::Arc;
+use crate::profile::models::MiniProfile;
 use actix_ws::Session;
 use chrono::NaiveDateTime;
 use dashmap::DashMap;
 use once_cell::sync::Lazy;
 use serde_derive::{Deserialize, Serialize};
+use std::sync::Arc;
 use validator::Validate;
-use crate::profile::models::MiniProfile;
 
 #[derive(Debug, Serialize, Deserialize, Validate)]
-pub struct UpdateGroupReq{
-    pub group_id:String,
-    pub name:Option<String>,
-    pub description:Option<String>,
-    pub is_private:Option<bool>,
+pub struct UpdateGroupReq {
+    pub group_id: String,
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub is_private: Option<bool>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Validate)]
-pub struct UpdateRoomReq{
-    pub room_id:String,
-    pub name:Option<String>,
-    pub description:Option<String>,
-    pub is_private:Option<bool>,
+pub struct UpdateRoomReq {
+    pub room_id: String,
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub is_private: Option<bool>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Validate)]
-pub struct CreateGroupReq{
-    pub name:String,
-    pub description:Option<String>,
-    pub image:Option<String>,
-    pub is_private:bool,
-    pub category:Vec<String>,
+pub struct CreateGroupReq {
+    pub name: String,
+    pub description: Option<String>,
+    pub image: Option<String>,
+    pub is_private: bool,
+    pub category: Vec<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Validate)]
-pub struct CreateRoomReq{
-    pub name:String,
-    pub group_id:String,
-    pub description:Option<String>,
-    pub is_private:bool,
+pub struct CreateRoomReq {
+    pub name: String,
+    pub group_id: String,
+    pub description: Option<String>,
+    pub is_private: bool,
 }
 
-#[derive(Debug, Serialize, Deserialize, Clone, Default,)]
+#[derive(Debug, Serialize, Deserialize, Clone, Default)]
 pub struct Group {
     pub id: String,
-    pub user_name:String,
-    pub name:String,
-    pub description:Option<String>,
-    pub is_private:bool,
-    pub image:Option<String>,
-    pub category:Vec<String>,
-    pub created_at:NaiveDateTime,
-    pub updated_at:NaiveDateTime,
+    pub user_name: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub is_private: bool,
+    pub image: Option<String>,
+    pub category: Vec<String>,
+    pub created_at: NaiveDateTime,
+    pub updated_at: NaiveDateTime,
 }
 // if group is private it cannot be findable in searches
 
-#[derive(Debug, Serialize, Deserialize, Clone, Default,)]
+#[derive(Debug, Serialize, Deserialize, Clone, Default)]
 pub struct GroupCategory {
     pub id: String,
-    pub name:String,
-    pub created_at:NaiveDateTime,
-    pub updated_at:NaiveDateTime,
+    pub name: String,
+    pub created_at: NaiveDateTime,
+    pub updated_at: NaiveDateTime,
 }
 
-
-
-#[derive(Debug, Serialize, Deserialize, Clone, Default,)]
+#[derive(Debug, Serialize, Deserialize, Clone, Default)]
 pub struct Room {
     pub id: String,
-    pub group_id:String,
-    pub name:String,
-    pub description:Option<String>,
-    pub is_private:bool,
-    pub created_by:String,
-    pub code:Option<String>,
-    pub member_count:i64,
-    pub created_at:NaiveDateTime,
-    pub updated_at:NaiveDateTime,
+    pub group_id: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub is_private: bool,
+    pub created_by: String,
+    pub code: Option<String>,
+    pub member_count: i64,
+    pub created_at: NaiveDateTime,
+    pub updated_at: NaiveDateTime,
 }
 
-#[derive(Debug, Serialize, Deserialize, Clone, Default,)]
-pub struct RoomView{
+#[derive(Debug, Serialize, Deserialize, Clone, Default)]
+pub struct RoomView {
     pub id: String,
-    pub group_id:String,
-    pub name:String,
-    pub description:Option<String>,
-    pub is_private:bool,
-    pub created_by:String,
-    pub code:Option<String>,
-    pub created_at:NaiveDateTime,
-    pub updated_at:NaiveDateTime,
-    pub member_count:i64
+    pub group_id: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub is_private: bool,
+    pub created_by: String,
+    pub code: Option<String>,
+    pub created_at: NaiveDateTime,
+    pub updated_at: NaiveDateTime,
+    pub member_count: i64,
 }
 
-#[derive(Debug, Serialize, Deserialize, Clone, Default,)]
-pub struct RoomWithMembersView{
+#[derive(Debug, Serialize, Deserialize, Clone, Default)]
+pub struct RoomWithMembersView {
     pub id: String,
-    pub group_id:String,
-    pub name:String,
-    pub description:Option<String>,
-    pub is_private:bool,
-    pub created_by:String,
-    pub code:Option<String>,
-    pub created_at:NaiveDateTime,
-    pub updated_at:NaiveDateTime,
-    pub member_count:i64,
-    pub members: Vec<MiniProfile>
+    pub group_id: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub is_private: bool,
+    pub created_by: String,
+    pub code: Option<String>,
+    pub created_at: NaiveDateTime,
+    pub updated_at: NaiveDateTime,
+    pub member_count: i64,
+    pub members: Vec<MiniProfile>,
 }
 
-#[derive(Debug, Serialize, Deserialize, Clone, Default,)]
-pub struct MyGroupsView{
-    pub id:String,
-    pub name:String,
-    pub description:Option<String>,
-    pub is_private:bool,
-    pub created_by:String,
-    pub rooms:Vec<Room>,
+#[derive(Debug, Serialize, Deserialize, Clone, Default)]
+pub struct MyGroupsView {
+    pub id: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub is_private: bool,
+    pub created_by: String,
+    pub rooms: Vec<Room>,
 }
-#[derive(Debug, Serialize, Deserialize, Clone, Default,)]
+#[derive(Debug, Serialize, Deserialize, Clone, Default)]
 pub struct UserRoom {
     pub user_name: String,
-    pub room_id:String,
-    pub created_at:NaiveDateTime,
-    pub updated_at:NaiveDateTime,
+    pub room_id: String,
+    pub created_at: NaiveDateTime,
+    pub updated_at: NaiveDateTime,
 }
-#[derive(Debug, Serialize, Deserialize, Clone, Default,)]
+#[derive(Debug, Serialize, Deserialize, Clone, Default)]
 pub struct RoomRead {
     pub user_name: String,
-    pub room_id:String,
-    pub last_read:String,
+    pub room_id: String,
+    pub last_read: String,
 }
 
 // a private room will not show if you are not a part of it
 
-#[derive(Debug, Serialize, Deserialize, Clone, Default,)]
+#[derive(Debug, Serialize, Deserialize, Clone, Default)]
 pub struct RoomMessage {
-    pub id:String,
+    pub id: String,
     pub user_name: String,
-    pub text:String,
-    pub image:Option<String>,
-    pub room_id:String,
-    pub created_at:NaiveDateTime,
-    pub updated_at:NaiveDateTime,
+    pub text: String,
+    pub image: Option<String>,
+    pub room_id: String,
+    pub created_at: NaiveDateTime,
+    pub updated_at: NaiveDateTime,
 }
 
-pub type RoomMembers = Arc<DashMap<String, DashMap<String,()>>>;
+pub type RoomMembers = Arc<DashMap<String, DashMap<String, ()>>>;
 pub type UserRoomSessions = Arc<DashMap<String, Session>>;
 
-
 #[derive(Debug, Serialize, Deserialize, Clone, Default)]
-pub enum MessageType{
+pub enum MessageType {
     #[default]
     RoomMessage,
     JoinRoom,
 }
-#[derive(Debug, Serialize, Deserialize, Clone, Default,)]
-pub struct RoomChatReq{
-    pub message_type:MessageType,
-    pub room_id:String,
-    pub room_name:String,
-    pub group_name:String,
-    pub message:String,
-    pub image:Option<String>,
-    pub join_room_code:Option<String>,
+#[derive(Debug, Serialize, Deserialize, Clone, Default)]
+pub struct RoomChatReq {
+    pub message_type: MessageType,
+    pub room_id: String,
+    pub room_name: String,
+    pub group_name: String,
+    pub message: String,
+    pub image: Option<String>,
+    pub join_room_code: Option<String>,
 }
 pub static GROUP_CATEGORIES: Lazy<Vec<&'static str>> = Lazy::new(|| {
     vec![
@@ -505,7 +502,9 @@ pub struct SetRoleReq {
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum GroupClientFrame {
-    Join { group_id: String },
+    Join {
+        group_id: String,
+    },
     Send {
         temp_id: Option<String>,
         group_id: String,
@@ -514,44 +513,112 @@ pub enum GroupClientFrame {
         #[serde(default)]
         reply_to_msg_id: Option<String>,
     },
-    Read { group_id: String, msg_id: Option<String> },
-    CallStart { group_id: String },
-    CallJoin { group_id: String },
-    CallLeave { group_id: String },
-    CallEnd { group_id: String },
-    RaiseHand { group_id: String },
-    LowerHand { group_id: String },
-    GrantMic { group_id: String, to: String },
-    RevokeMic { group_id: String },
-    CallOffer { group_id: String, to: String, sdp: String },
-    CallAnswer { group_id: String, to: String, sdp: String },
-    CallIce { group_id: String, to: String, candidate: String },
+    Read {
+        group_id: String,
+        msg_id: Option<String>,
+    },
+    CallStart {
+        group_id: String,
+    },
+    CallJoin {
+        group_id: String,
+    },
+    CallLeave {
+        group_id: String,
+    },
+    CallEnd {
+        group_id: String,
+    },
+    RaiseHand {
+        group_id: String,
+    },
+    LowerHand {
+        group_id: String,
+    },
+    GrantMic {
+        group_id: String,
+        to: String,
+    },
+    RevokeMic {
+        group_id: String,
+    },
+    CallOffer {
+        group_id: String,
+        to: String,
+        sdp: String,
+    },
+    CallAnswer {
+        group_id: String,
+        to: String,
+        sdp: String,
+    },
+    CallIce {
+        group_id: String,
+        to: String,
+        candidate: String,
+    },
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum GroupServerFrame {
-    Joined { groups: Vec<String> },
-    Sent { temp_id: Option<String>, message: GroupMessageView },
-    New { message: GroupMessageView },
-    Error { temp_id: Option<String>, message: String },
-    Unread { total: i64, groups: Vec<GroupUnreadItem> },
-    Presence { group_id: String, online: Vec<String> },
-    CallState { call: GroupCallState },
-    CallOffer { group_id: String, from: String, sdp: String },
-    CallAnswer { group_id: String, from: String, sdp: String },
-    CallIce { group_id: String, from: String, candidate: String },
+    Joined {
+        groups: Vec<String>,
+    },
+    Sent {
+        temp_id: Option<String>,
+        message: GroupMessageView,
+    },
+    New {
+        message: GroupMessageView,
+    },
+    Error {
+        temp_id: Option<String>,
+        message: String,
+    },
+    Unread {
+        total: i64,
+        groups: Vec<GroupUnreadItem>,
+    },
+    Presence {
+        group_id: String,
+        online: Vec<String>,
+    },
+    CallState {
+        call: GroupCallState,
+    },
+    CallOffer {
+        group_id: String,
+        from: String,
+        sdp: String,
+    },
+    CallAnswer {
+        group_id: String,
+        from: String,
+        sdp: String,
+    },
+    CallIce {
+        group_id: String,
+        from: String,
+        candidate: String,
+    },
 }
 
 pub fn invite_code() -> String {
     use rand::{distributions::Alphanumeric, thread_rng, Rng};
-    thread_rng().sample_iter(&Alphanumeric).take(12).map(char::from).collect()
+    thread_rng()
+        .sample_iter(&Alphanumeric)
+        .take(12)
+        .map(char::from)
+        .collect()
 }
 
 pub fn slug_category(name: &str) -> String {
     format!(
         "cat-{}",
-        name.trim().to_lowercase().replace(|c: char| !c.is_alphanumeric(), "-")
+        name.trim()
+            .to_lowercase()
+            .replace(|c: char| !c.is_alphanumeric(), "-")
     )
     .replace("--", "-")
 }

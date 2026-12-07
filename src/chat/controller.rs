@@ -1,17 +1,19 @@
+use actix_web::error::ErrorUnauthorized;
 use actix_web::{
-    cookie::time::error, dev::Path, get, post,
+    cookie::time::error,
+    dev::Path,
+    get, post,
     web::{self, Data, ReqData},
     Error, HttpRequest, HttpResponse,
 };
-use actix_web::error::ErrorUnauthorized;
 use actix_ws::handle;
 use mongodb::bson::doc;
 use serde::Deserialize;
 use sqlx::PgPool;
 
 use crate::chat::models::{
-    Chat, ChatPair, ChatView, Circle, CreateChatReq, CreateGroupChatReq, GetChatsView, ChatPairView,
-    MarkReadReq, UnreadResp,
+    Chat, ChatPair, ChatPairView, ChatView, Circle, CreateChatReq, CreateGroupChatReq,
+    GetChatsView, MarkReadReq, UnreadResp,
 };
 use crate::chat::service::{chat_ws_service, ChatPairService, ChatService, ChatSessions};
 use crate::shared::auth::{decode_token, Claims};
@@ -154,10 +156,7 @@ pub async fn get_by_pair(
 }
 
 #[get("/unread")]
-pub async fn get_unread(
-    pool: Data<PgPool>,
-    claim: Option<ReqData<Claims>>,
-) -> HttpResponse {
+pub async fn get_unread(pool: Data<PgPool>, claim: Option<ReqData<Claims>>) -> HttpResponse {
     let mut respData = GenericResp::<UnreadResp> {
         message: "".to_string(),
         server_message: Some("".to_string()),
@@ -455,10 +454,7 @@ pub async fn find_chat_pair(
 }
 
 #[get("/get_my_chat_pairs")]
-pub async fn get_my_chat_pairs(
-    pool: Data<PgPool>,
-    claim: Option<ReqData<Claims>>,
-) -> HttpResponse {
+pub async fn get_my_chat_pairs(pool: Data<PgPool>, claim: Option<ReqData<Claims>>) -> HttpResponse {
     let mut respData = GenericResp::<Vec<ChatPairView>> {
         message: "".to_string(),
         server_message: Some("".to_string()),
@@ -653,7 +649,14 @@ pub async fn wsocket_chat_connect(
 
     let (response, session, mut msg_stream) = handle(&req, stream)?;
     actix_web::rt::spawn(async move {
-        chat_ws_service(session, msg_stream, claims.user_name.to_owned(), data, &pool).await;
+        chat_ws_service(
+            session,
+            msg_stream,
+            claims.user_name.to_owned(),
+            data,
+            &pool,
+        )
+        .await;
     });
 
     Ok(response)

@@ -1,5 +1,5 @@
 use mongodb::bson::oid::ObjectId;
-use serde::{Serialize, Deserialize};
+use serde::{Deserialize, Serialize};
 use validator::Validate;
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -20,7 +20,7 @@ pub struct GetWalletResp {
 pub enum PowerUpType {
     Phasing,
     Blast,
-    SlowMotion
+    SlowMotion,
 }
 
 #[derive(Debug, Serialize, Deserialize, Validate)]

@@ -1,16 +1,13 @@
-use std::{env, error::Error, fs};
-use std::path::PathBuf;
 use actix_web::{web, Responder};
 use awc::Client;
 use dotenv::dotenv;
 use gcp_auth::{CustomServiceAccount, TokenProvider};
 use google_authenticator::GoogleAuthenticator;
+use std::path::PathBuf;
+use std::{env, error::Error, fs};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-
-
-
 
 /// Firebase project that owns the registration tokens. Override with
 /// FCM_PROJECT_ID in .env — it MUST match the VITE_FIREBASE_PROJECT_ID
@@ -60,10 +57,12 @@ pub async fn send_app_notification(payload: FcmMessage) -> Result<(), Box<dyn Er
     log::debug!("starting token access ....");
     let access_token = match get_fcm_access_token().await {
         Ok(token) => token,
-        Err(err) => return {
-            log::error!("error getting access token {}", err);
-            Err(err.into())
-        },
+        Err(err) => {
+            return {
+                log::error!("error getting access token {}", err);
+                Err(err.into())
+            }
+        }
     };
 
     log::debug!("got access token");
@@ -81,7 +80,11 @@ pub async fn send_app_notification(payload: FcmMessage) -> Result<(), Box<dyn Er
     let serialized_payload = serde_json::to_string(&payload)?;
     let client = Client::default();
     let fcm_url = fcm_send_url();
-    log::info!("sending fcm push to project {} (token {}…)", fcm_project_id(), &payload.message.token[..payload.message.token.len().min(24)]);
+    log::info!(
+        "sending fcm push to project {} (token {}…)",
+        fcm_project_id(),
+        &payload.message.token[..payload.message.token.len().min(24)]
+    );
     let mut response = client
         .post(&fcm_url)
         .insert_header(("Authorization", format!("Bearer {}", access_token))) // Correct way to add Bearer token
@@ -104,7 +107,6 @@ pub async fn send_app_notification(payload: FcmMessage) -> Result<(), Box<dyn Er
     }
 }
 
-
 #[derive(Deserialize)]
 struct FirebaseCredentials {
     client_email: String,
@@ -112,27 +114,53 @@ struct FirebaseCredentials {
     token_uri: String,
 }
 
-
-
-
-
-async fn get_fcm_access_token() -> Result<String, Box<dyn std::error::Error>> {
+fn credentials_path() -> PathBuf {
     // Absolute path preferred: the binary's CWD varies by deployment
     // (Docker WORKDIR, systemd, deploy.sh build dir), and a relative
     // miss means every push fails with "file not found".
-    let credentials_path = match env::var("FCM_SERVICE_ACCOUNT") {
+    match env::var("FCM_SERVICE_ACCOUNT") {
         Ok(p) if !p.trim().is_empty() => PathBuf::from(p.trim()),
         _ => PathBuf::from("service-account.json"),
-    };
-    if !credentials_path.exists() {
+    }
+}
+
+/// Logs at startup whether FCM can send at all.
+///
+/// Without this, a missing key is invisible: the notification is still
+/// written to the inbox, so it looks like pushes are merely delayed until
+/// the app is opened. Surfacing it in the server log makes that obvious.
+pub fn log_push_config() {
+    let path = credentials_path();
+    let project = fcm_project_id();
+    if path.exists() {
+        log::info!(
+            "FCM push enabled: project {} (credentials {:?})",
+            project,
+            path
+        );
+    } else {
+        log::error!(
+            "FCM push DISABLED: service account not found at {:?}. Set \
+             FCM_SERVICE_ACCOUNT or place service-account.json in the \
+             working directory. Project would be {}. Inbox rows will be \
+             stored, but no push will be delivered while the app is closed.",
+            path,
+            project
+        );
+    }
+}
+
+async fn get_fcm_access_token() -> Result<String, Box<dyn std::error::Error>> {
+    let path = credentials_path();
+    if !path.exists() {
         return Err(format!(
             "service account file not found at {:?} (set FCM_SERVICE_ACCOUNT or place service-account.json in the working dir {:?})",
-            credentials_path,
+            path,
             std::env::current_dir().unwrap_or_default()
         )
         .into());
     }
-    let service_account = CustomServiceAccount::from_file(credentials_path)?;
+    let service_account = CustomServiceAccount::from_file(path)?;
     let scopes = &["https://www.googleapis.com/auth/firebase.messaging"];
     let token = service_account.token(scopes).await?;
     Ok(token.as_str().to_string())

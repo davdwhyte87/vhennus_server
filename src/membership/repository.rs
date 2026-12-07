@@ -3,7 +3,7 @@ use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::membership::models::{
-    AdminQuestionView, AdminOptionView, AdminUserRow, AnswerDetailRow, ApplicationWithContact,
+    AdminOptionView, AdminQuestionView, AdminUserRow, AnswerDetailRow, ApplicationWithContact,
     MembershipApplication, MembershipQuestion, MembershipQuestionOption, MembershipSettings,
     NewOptionReq,
 };
@@ -13,9 +13,7 @@ use crate::shared::general::get_time_naive;
 pub struct MembershipRepo;
 
 impl MembershipRepo {
-    pub async fn get_all_questions(
-        pool: &PgPool,
-    ) -> Result<Vec<MembershipQuestion>, AppError> {
+    pub async fn get_all_questions(pool: &PgPool) -> Result<Vec<MembershipQuestion>, AppError> {
         let questions = sqlx::query_as!(
             MembershipQuestion,
             "SELECT * FROM membership_questions ORDER BY display_order ASC, id ASC"
@@ -158,10 +156,7 @@ impl MembershipRepo {
         Ok(app)
     }
 
-    pub async fn get_by_id(
-        pool: &PgPool,
-        id: String,
-    ) -> Result<MembershipApplication, AppError> {
+    pub async fn get_by_id(pool: &PgPool, id: String) -> Result<MembershipApplication, AppError> {
         let app = sqlx::query_as!(
             MembershipApplication,
             "SELECT * FROM membership_applications WHERE id = $1",
@@ -435,9 +430,7 @@ impl MembershipRepo {
 
     // ---------- Admin: questions (with is_correct) ----------
 
-    pub async fn get_admin_questions(
-        pool: &PgPool,
-    ) -> Result<Vec<AdminQuestionView>, AppError> {
+    pub async fn get_admin_questions(pool: &PgPool) -> Result<Vec<AdminQuestionView>, AppError> {
         let questions = Self::get_all_questions(pool).await?;
         let ids: Vec<String> = questions.iter().map(|q| q.id.clone()).collect();
         let options = Self::get_options_for_questions(pool, &ids).await?;
@@ -461,7 +454,9 @@ impl MembershipRepo {
             .map(|q| {
                 let mut opts = by_question.remove(&q.id).unwrap_or_default();
                 opts.sort_by(|a, b| {
-                    a.display_order.cmp(&b.display_order).then_with(|| a.id.cmp(&b.id))
+                    a.display_order
+                        .cmp(&b.display_order)
+                        .then_with(|| a.id.cmp(&b.id))
                 });
                 AdminQuestionView {
                     id: q.id,
@@ -482,9 +477,7 @@ impl MembershipRepo {
         Ok(result)
     }
 
-    fn validated_options(
-        options: &[NewOptionReq],
-    ) -> Result<Vec<(String, bool, i32)>, AppError> {
+    fn validated_options(options: &[NewOptionReq]) -> Result<Vec<(String, bool, i32)>, AppError> {
         if options.is_empty() {
             return Err(AppError::BadRequestError(
                 "A question must have at least one option".to_string(),
@@ -581,7 +574,9 @@ impl MembershipRepo {
             });
         }
         views.sort_by(|a, b| {
-            a.display_order.cmp(&b.display_order).then_with(|| a.id.cmp(&b.id))
+            a.display_order
+                .cmp(&b.display_order)
+                .then_with(|| a.id.cmp(&b.id))
         });
 
         tx.commit().await.map_err(|err| {
