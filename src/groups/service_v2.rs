@@ -717,19 +717,40 @@ impl GroupV2Service {
                             }
                         }
                         GroupClientFrame::CallJoin { group_id } => {
-                            if GroupV2Repo::is_member(pool, &group_id, &user)
+                            let Some(member) = GroupV2Repo::is_member(pool, &group_id, &user)
                                 .await
                                 .unwrap_or(None)
-                                .is_none()
-                            {
+                            else {
                                 let ef = GroupServerFrame::Error {
                                     temp_id: None,
                                     message: "You are not a member".to_string(),
                                 };
                                 Self::send_call_to(&sessions, &user, &ef).await;
                                 continue;
-                            }
-                            let Some(mut call) = calls.get_mut(&group_id) else {
+                            };
+                            // Never hold a `calls` guard across an `.await`. DashMap locks
+                            // block the whole worker thread, so awaiting (DB, socket) while
+                            // holding one can freeze workers and stall the entire server.
+                            let joined = match calls.get_mut(&group_id) {
+                                Some(mut call) => {
+                                    if !call.participants.iter().any(|p| p.user_name == user) {
+                                        call.participants.push(CallParticipant {
+                                            user_name: user.clone(),
+                                            joined_at: get_time_naive(),
+                                            group_role: member.role.clone(),
+                                        });
+                                    }
+                                    // handover on rejoin: owner > earliest admin > earliest joiner
+                                    let users: Vec<String> = call
+                                        .participants
+                                        .iter()
+                                        .map(|p| p.user_name.clone())
+                                        .collect();
+                                    Some((users, call.group_owner.clone(), call.participants.clone()))
+                                }
+                                None => None,
+                            };
+                            let Some((users, owner, parts)) = joined else {
                                 let ef = GroupServerFrame::Error {
                                     temp_id: None,
                                     message: "No active call".to_string(),
@@ -737,28 +758,6 @@ impl GroupV2Service {
                                 Self::send_call_to(&sessions, &user, &ef).await;
                                 continue;
                             };
-                            if !call.participants.iter().any(|p| p.user_name == user) {
-                                let role = GroupV2Repo::is_member(pool, &group_id, &user)
-                                    .await
-                                    .ok()
-                                    .flatten()
-                                    .map(|m| m.role)
-                                    .unwrap_or_else(|| "member".to_string());
-                                call.participants.push(CallParticipant {
-                                    user_name: user.clone(),
-                                    joined_at: get_time_naive(),
-                                    group_role: role,
-                                });
-                            }
-                            // handover on rejoin: owner > earliest admin > earliest joiner
-                            let users: Vec<String> = call
-                                .participants
-                                .iter()
-                                .map(|p| p.user_name.clone())
-                                .collect();
-                            let owner = call.group_owner.clone();
-                            let parts = call.participants.clone();
-                            drop(call);
                             let roles = Self::roles_for(pool, &group_id, &users).await;
                             if let Some(mut call) = calls.get_mut(&group_id) {
                                 if let Some(next) = Self::elect_call_admin(&parts, &owner, &roles) {

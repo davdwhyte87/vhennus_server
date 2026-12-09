@@ -459,8 +459,10 @@ pub async fn chat_ws_service(
                 }
             }
             Message::Ping(payload) => {
+                // Break (not return) so the cleanup below always unregisters this
+                // connection; a leftover Session clone keeps the socket open forever.
                 if session.pong(&payload).await.is_err() {
-                    return Err(actix_web::error::ErrorInternalServerError(""));
+                    break;
                 }
             }
             Message::Close(reason) => {
@@ -481,6 +483,7 @@ pub async fn chat_ws_service(
         }
     }
     println!("User {} disconnected", user_id);
+    let _ = session.close(None).await;
 
     Ok(())
 }
