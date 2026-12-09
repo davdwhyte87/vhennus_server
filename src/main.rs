@@ -31,6 +31,7 @@ mod wallet;
 
 use crate::chat::service::ChatSessions;
 use crate::chat::service::UserConnections;
+use crate::games::anticheat::RunProgressMap;
 use crate::groups::models::{CallSessions, GroupPresence, GroupSessions};
 use crate::shared::config::CONFIG;
 
@@ -48,8 +49,12 @@ async fn index(req: HttpRequest) -> impl Responder {
 async fn init_db_pool_x() -> PgPool {
     dotenv().ok();
     let database_url = CONFIG.database_url.to_owned();
+    // Up to 20 connections; a request waits at most 5 s for one instead of piling up,
+    // and connections idle for 10 min are closed.
     let pool = PgPoolOptions::new()
-        .max_connections(5)
+        .max_connections(20)
+        .acquire_timeout(std::time::Duration::from_secs(5))
+        .idle_timeout(std::time::Duration::from_secs(600))
         .connect(&database_url)
         .await
         .expect("Failed to connect to database");
@@ -61,6 +66,7 @@ async fn init_db_pool_x() -> PgPool {
         include_str!("../migrations/20261024000001_vhenncoin_join_requests.sql"),
         include_str!("../migrations/20261025000001_vhenncoin_stake.sql"),
         include_str!("../migrations/20261206000001_games_tournaments.sql"),
+        include_str!("../migrations/20261209000001_games_run_checkpoints.sql"),
     ] {
         sqlx::raw_sql(migration)
             .execute(&pool)
@@ -100,6 +106,8 @@ async fn main() -> std::io::Result<()> {
     let group_sessions: GroupSessions = Arc::new(DashMap::new());
     let group_presence: GroupPresence = Arc::new(DashMap::new());
     let group_calls: CallSessions = Arc::new(DashMap::new());
+    // latest checkpoint of each game run in play (anti-cheat)
+    let game_runs: RunProgressMap = Arc::new(DashMap::new());
     //let pool = init_db_pool();
     let pool = init_db_pool_x().await;
 
@@ -129,6 +137,7 @@ async fn main() -> std::io::Result<()> {
                 .app_data(web::Data::new(group_sessions.clone()))
                 .app_data(web::Data::new(group_presence.clone()))
                 .app_data(web::Data::new(group_calls.clone()))
+                .app_data(web::Data::new(game_runs.clone()))
                 .configure(configure_services)
         })
         .bind(address)?
@@ -156,6 +165,7 @@ async fn main() -> std::io::Result<()> {
                 .app_data(web::Data::new(group_sessions.clone()))
                 .app_data(web::Data::new(group_presence.clone()))
                 .app_data(web::Data::new(group_calls.clone()))
+                .app_data(web::Data::new(game_runs.clone()))
                 .configure(configure_services)
         })
         .bind(address)?
@@ -324,8 +334,11 @@ fn configure_services(cfg: &mut ServiceConfig) {
                         .service(games::controller::join_tournament)
                         .service(games::controller::leaderboard)
                         .service(games::controller::start_run)
+                        .service(games::controller::checkpoint_run)
                         .service(games::controller::submit_run)
                         .service(games::controller::my_activity)
+                        .service(games::controller::admin_tournament_review)
+                        .service(games::controller::admin_run_detail)
                         .service(games::controller::admin_list_tournaments)
                         .service(games::controller::admin_create_tournament)
                         .service(games::controller::admin_update_tournament),

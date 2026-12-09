@@ -134,6 +134,96 @@ pub struct SubmitRunReq {
     pub duration_ms: Option<i64>,
 }
 
+/// A leaderboard place with its best run's anti-cheat details (admin review).
+#[derive(Debug, sqlx::FromRow)]
+pub struct ReviewRowDb {
+    pub rank: i64,
+    pub user_name: String,
+    pub name: Option<String>,
+    pub best_score: i64,
+    pub attempts_used: i32,
+    pub run_id: Option<String>,
+    pub took_ms: Option<i64>,
+    pub game_ms: Option<i32>,
+    pub checkpoints: Option<i32>,
+    pub review_flag: Option<String>,
+    pub flagged_runs: i64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ReviewRow {
+    pub rank: i64,
+    pub user_name: String,
+    pub name: Option<String>,
+    pub best_score: i64,
+    pub attempts_used: i32,
+    /// The run that set the best score (None for scores saved before run tracking).
+    pub run_id: Option<String>,
+    /// Server-clock time from run start to submit.
+    pub took_ms: Option<i64>,
+    /// Run time reported by the game (should match took_ms within seconds).
+    pub game_ms: Option<i32>,
+    /// Shortest time in which this score can honestly be reached.
+    pub fastest_possible_ms: i64,
+    /// The run took less time than the game allows for this score.
+    pub too_fast: bool,
+    pub checkpoints: Option<i32>,
+    pub review_flag: Option<String>,
+    /// How many of this player's runs in the tournament were flagged.
+    pub flagged_runs: i64,
+}
+
+#[derive(Debug, sqlx::FromRow)]
+pub struct RunDetailDb {
+    pub id: String,
+    pub user_name: String,
+    pub tournament_id: Option<String>,
+    pub status: String,
+    pub score: Option<i64>,
+    pub duration_ms: Option<i32>,
+    pub issued_at: DateTime<Utc>,
+    pub submitted_at: Option<DateTime<Utc>>,
+    pub checkpoints: i32,
+    pub review_flag: Option<String>,
+    pub checkpoint_log: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RunDetail {
+    pub id: String,
+    pub user_name: String,
+    pub tournament_id: Option<String>,
+    pub status: String,
+    pub score: Option<i64>,
+    /// Run time reported by the game.
+    pub duration_ms: Option<i32>,
+    pub issued_at: DateTime<Utc>,
+    pub submitted_at: Option<DateTime<Utc>>,
+    /// Server-clock time from run start to submit.
+    pub took_ms: Option<i64>,
+    pub fastest_possible_ms: i64,
+    pub too_fast: bool,
+    pub checkpoints: i32,
+    pub review_flag: Option<String>,
+    /// One entry per checkpoint: seq, at_ms, distance, coins, state, note.
+    pub log: serde_json::Value,
+}
+
+/// Progress the game reports every ~15 s while a run is in play (anti-cheat).
+#[derive(Debug, Deserialize)]
+pub struct CheckpointReq {
+    pub run_token: String,
+    /// 1, 2, 3… for each checkpoint of the run.
+    pub seq: i64,
+    /// Metres run so far (the score).
+    pub distance: f64,
+    #[serde(default)]
+    pub coins: i64,
+    /// "running", "paused" or "revive" (informational).
+    #[serde(default)]
+    pub state: String,
+}
+
 #[derive(Debug, Serialize)]
 pub struct SubmitRunResp {
     pub score: i64,

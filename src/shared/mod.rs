@@ -12,3 +12,4 @@ pub mod strings;
 pub mod tcp;
 pub mod validator;
 pub mod vcrypto;
+pub mod ws;

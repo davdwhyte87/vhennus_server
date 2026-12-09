@@ -228,6 +228,91 @@ impl GamesRepo {
 
     /// Marks an ISSUED run as finished. Returns (game_id, tournament_id, issued_at) when the
     /// token matched an open run of this user, None otherwise (wrong token, reused, expired).
+    /// A run that is still in play (token issued, not submitted, not expired): its game and
+    /// when it was issued. Used once per run, on its first checkpoint.
+    pub async fn issued_run(
+        pool: &PgPool,
+        run_id: &str,
+        user_name: &str,
+        token_hash: &str,
+    ) -> Result<Option<(String, DateTime<Utc>)>, sqlx::Error> {
+        sqlx::query_as::<_, (String, DateTime<Utc>)>(
+            "SELECT game_id, issued_at FROM game_runs
+             WHERE id = $1 AND user_name = $2 AND token_hash = $3
+               AND status = 'ISSUED' AND expires_at > NOW()",
+        )
+        .bind(run_id)
+        .bind(user_name)
+        .bind(token_hash)
+        .fetch_optional(pool)
+        .await
+    }
+
+    /// Saves the anti-cheat result and checkpoint log (JSON text) for a submitted run.
+    pub async fn set_run_review(
+        pool: &PgPool,
+        run_id: &str,
+        checkpoints: i32,
+        review_flag: Option<&str>,
+        checkpoint_log: &str,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "UPDATE game_runs SET checkpoints = $2, review_flag = $3, checkpoint_log = $4::jsonb WHERE id = $1",
+        )
+        .bind(run_id)
+        .bind(checkpoints)
+        .bind(review_flag)
+        .bind(checkpoint_log)
+        .execute(pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Top of a tournament's leaderboard with each player's best run (admin review).
+    pub async fn admin_review(
+        pool: &PgPool,
+        tournament_id: &str,
+        limit: i64,
+    ) -> Result<Vec<ReviewRowDb>, sqlx::Error> {
+        sqlx::query_as::<_, ReviewRowDb>(&format!(
+            "WITH board AS ({BOARD_SELECT} ORDER BY e.best_score DESC, e.best_at ASC LIMIT $2),
+             best AS (
+                SELECT DISTINCT ON (r.user_name) r.user_name, r.id, r.checkpoints, r.review_flag,
+                       r.duration_ms AS game_ms,
+                       (EXTRACT(EPOCH FROM (r.submitted_at - r.issued_at)) * 1000)::BIGINT AS took_ms
+                FROM game_runs r
+                WHERE r.tournament_id = $1 AND r.status = 'SUBMITTED'
+                ORDER BY r.user_name, r.score DESC, r.submitted_at ASC
+             ),
+             flagged AS (
+                SELECT user_name, COUNT(*) AS n FROM game_runs
+                WHERE tournament_id = $1 AND review_flag IS NOT NULL GROUP BY user_name
+             )
+             SELECT b.rank, b.user_name, b.name, b.best_score, b.attempts_used,
+                    best.id AS run_id, best.took_ms, best.game_ms, best.checkpoints, best.review_flag,
+                    COALESCE(f.n, 0) AS flagged_runs
+             FROM board b
+             LEFT JOIN best ON best.user_name = b.user_name
+             LEFT JOIN flagged f ON f.user_name = b.user_name
+             ORDER BY b.rank, b.user_name"
+        ))
+        .bind(tournament_id)
+        .bind(limit.clamp(1, 100))
+        .fetch_all(pool)
+        .await
+    }
+
+    pub async fn run_detail(pool: &PgPool, run_id: &str) -> Result<Option<RunDetailDb>, sqlx::Error> {
+        sqlx::query_as::<_, RunDetailDb>(
+            "SELECT id, user_name, tournament_id, status, score, duration_ms, issued_at, submitted_at,
+                    checkpoints, review_flag, checkpoint_log::text AS checkpoint_log
+             FROM game_runs WHERE id = $1",
+        )
+        .bind(run_id)
+        .fetch_optional(pool)
+        .await
+    }
+
     pub async fn finish_run(
         pool: &PgPool,
         run_id: &str,

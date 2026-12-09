@@ -8,6 +8,7 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 
+use crate::games::anticheat::{self, RunProgress, RunProgressMap};
 use crate::games::models::*;
 use crate::games::repository::{run_ttl, submit_grace, GamesRepo};
 use crate::shared::auth::Claims;
@@ -263,9 +264,51 @@ pub async fn start_run(
     })
 }
 
+/// Progress report from the game every ~15 s while a run is in play. Checked against the
+/// previous one and the server's clock; nothing is written to the database. A run that
+/// breaks the rules is flagged and rejected when it's submitted.
+#[post("run/{id}/checkpoint")]
+pub async fn checkpoint_run(
+    pool: Data<PgPool>,
+    runs: Data<RunProgressMap>,
+    path: Path<String>,
+    body: Json<CheckpointReq>,
+    claim: ReqData<Claims>,
+) -> HttpResponse {
+    let run_id = path.into_inner();
+    let token_hash = hash_token(&body.run_token);
+    // Look up in memory first; the guard is released at the end of this statement.
+    let known = runs
+        .get(&run_id)
+        .map(|p| p.user_name == claim.user_name && p.token_hash == token_hash);
+    match known {
+        Some(true) => {}
+        Some(false) => return fail(HttpResponse::Forbidden(), "Not your run"),
+        None => {
+            // First checkpoint of this run: verify it once against the database.
+            let (game_id, issued_at) =
+                match GamesRepo::issued_run(&pool, &run_id, &claim.user_name, &token_hash).await {
+                    Ok(Some(r)) => r,
+                    Ok(None) => return bad("This run has ended or expired"),
+                    Err(e) => return db_err(e, "checkpoint"),
+                };
+            anticheat::prune(&runs, Utc::now());
+            runs.entry(run_id.clone()).or_insert_with(|| {
+                RunProgress::new(&claim.user_name, &token_hash, &game_id, issued_at)
+            });
+        }
+    }
+    // No `.await` while the entry is held: DashMap locks block the worker thread.
+    if let Some(mut p) = runs.get_mut(&run_id) {
+        p.apply(body.seq, body.distance, body.coins, &body.state, Utc::now());
+    }
+    ok(true)
+}
+
 #[post("run/{id}/submit")]
 pub async fn submit_run(
     pool: Data<PgPool>,
+    runs: Data<RunProgressMap>,
     path: Path<String>,
     body: Json<SubmitRunReq>,
     claim: ReqData<Claims>,
@@ -300,6 +343,20 @@ pub async fn submit_run(
         Err(e) => return db_err(e, "submit"),
     };
     let (game_id, tournament_id, issued_at) = finished;
+
+    // Anti-cheat: flag (never reject) a score that isn't reachable in the time since the run
+    // token was issued, or doesn't follow on from the run's checkpoints. Admins review flags.
+    let progress = runs.remove(&run_id).map(|(_, p)| p);
+    let review = anticheat::review_submit(&game_id, score, duration, issued_at, Utc::now(), progress.as_ref());
+    let log_json = progress
+        .as_ref()
+        .and_then(|p| serde_json::to_string(&p.log).ok())
+        .unwrap_or_else(|| "[]".to_string());
+    if let Err(e) =
+        GamesRepo::set_run_review(&pool, &run_id, review.checkpoints, review.flag.as_deref(), &log_json).await
+    {
+        error!("games: save run review: {}", e);
+    }
 
     // A run can't be longer than the time since its token was issued (5 s slack).
     if let Some(d) = duration {
@@ -436,6 +493,96 @@ fn validate_upsert(req: &UpsertTournamentReq) -> Option<&'static str> {
         return Some("End time must be after the start time");
     }
     None
+}
+
+#[derive(Deserialize)]
+pub struct ReviewQuery {
+    limit: Option<i64>,
+}
+
+/// Admin: the top of a tournament's leaderboard with anti-cheat details for each best run.
+#[get("admin/tournaments/{id}/review")]
+pub async fn admin_tournament_review(
+    pool: Data<PgPool>,
+    path: Path<String>,
+    q: Query<ReviewQuery>,
+    claim: ReqData<Claims>,
+) -> HttpResponse {
+    if let Some(r) = require_admin(&claim) {
+        return r;
+    }
+    match GamesRepo::admin_review(&pool, &path.into_inner(), q.limit.unwrap_or(10)).await {
+        Ok(rows) => ok(rows
+            .into_iter()
+            .map(|r| {
+                let fastest = anticheat::fastest_possible_ms(r.best_score);
+                // Runs from before these checks (or older builds) have no stored flag: work out
+                // the timing checks now from the times every run records.
+                let flag = r.review_flag.clone().or_else(|| {
+                    let took = r.took_ms?;
+                    let issues = anticheat::timing_issues(r.best_score, took, r.game_ms.map(i64::from));
+                    if issues.is_empty() { None } else { Some(issues.join("; ")) }
+                });
+                ReviewRow {
+                    game_ms: r.game_ms,
+                    too_fast: r.took_ms.map(|t| t < fastest).unwrap_or(false),
+                    fastest_possible_ms: fastest,
+                    rank: r.rank,
+                    user_name: r.user_name,
+                    name: r.name,
+                    best_score: r.best_score,
+                    attempts_used: r.attempts_used,
+                    run_id: r.run_id,
+                    took_ms: r.took_ms,
+                    checkpoints: r.checkpoints,
+                    review_flag: flag,
+                    flagged_runs: r.flagged_runs,
+                }
+            })
+            .collect::<Vec<_>>()),
+        Err(e) => db_err(e, "admin review"),
+    }
+}
+
+/// Admin: one run with its full checkpoint log.
+#[get("admin/runs/{id}")]
+pub async fn admin_run_detail(pool: Data<PgPool>, path: Path<String>, claim: ReqData<Claims>) -> HttpResponse {
+    if let Some(r) = require_admin(&claim) {
+        return r;
+    }
+    let r = match GamesRepo::run_detail(&pool, &path.into_inner()).await {
+        Ok(Some(r)) => r,
+        Ok(None) => return not_found("Run not found"),
+        Err(e) => return db_err(e, "admin run"),
+    };
+    let score = r.score.unwrap_or(0);
+    let fastest = anticheat::fastest_possible_ms(score);
+    let took_ms = r.submitted_at.map(|s| (s - r.issued_at).num_milliseconds());
+    let review_flag = r.review_flag.clone().or_else(|| {
+        let issues = anticheat::timing_issues(score, took_ms?, r.duration_ms.map(i64::from));
+        if issues.is_empty() { None } else { Some(issues.join("; ")) }
+    });
+    let log = r
+        .checkpoint_log
+        .as_deref()
+        .and_then(|t| serde_json::from_str(t).ok())
+        .unwrap_or_else(|| serde_json::json!([]));
+    ok(RunDetail {
+        too_fast: took_ms.map(|t| t < fastest).unwrap_or(false),
+        fastest_possible_ms: fastest,
+        took_ms,
+        id: r.id,
+        user_name: r.user_name,
+        tournament_id: r.tournament_id,
+        status: r.status,
+        score: r.score,
+        duration_ms: r.duration_ms,
+        issued_at: r.issued_at,
+        submitted_at: r.submitted_at,
+        checkpoints: r.checkpoints,
+        review_flag,
+        log,
+    })
 }
 
 #[get("admin/tournaments")]

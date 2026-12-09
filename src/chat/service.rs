@@ -17,6 +17,7 @@ use crate::chat::repository::{ChatPairRepo, ChatRepo};
 use crate::profile::service::ProfileService;
 use crate::shared::app_notify::{send_app_notification, FcmMessage, MessagePayload, Notification};
 use crate::shared::error::ServiceError;
+use crate::shared::ws::next_ws_msg;
 use crate::shared::general::{get_current_time_stamp, get_time_naive};
 use crate::shared::strings::truncate_string;
 use crate::user::service::FriendRequestService;
@@ -327,7 +328,7 @@ pub async fn ws_chat(
     let (response, mut session, mut msg_stream) = actix_ws::handle(&req, body)?;
 
     actix_web::rt::spawn(async move {
-        while let Some(Ok(msg)) = msg_stream.next().await {
+        while let Some(msg) = next_ws_msg(&mut session, &mut msg_stream).await {
             match msg {
                 Message::Ping(bytes) => {
                     if session.pong(&bytes).await.is_err() {
@@ -361,7 +362,7 @@ pub async fn chat_ws_service(
     }
     println!("User {} connected ({})", user_id, conn_id);
 
-    while let Some(Ok(msg)) = msg_stream.next().await {
+    while let Some(msg) = next_ws_msg(&mut session, &mut msg_stream).await {
         match msg {
             Message::Text(text) => {
                 let frame: ClientFrame = match serde_json::from_str(&text) {

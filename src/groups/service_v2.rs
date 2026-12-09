@@ -18,6 +18,7 @@ use crate::shared::auth::Claims;
 use crate::shared::error::AppError;
 use crate::shared::general::get_time_naive;
 use crate::shared::strings::truncate_string;
+use crate::shared::ws::next_ws_msg;
 
 pub struct GroupV2Service;
 
@@ -569,7 +570,7 @@ impl GroupV2Service {
         // groups this connection explicitly joined (for precise cleanup)
         let mut conn_groups: Vec<String> = my_groups;
 
-        while let Some(Ok(msg)) = stream.next().await {
+        while let Some(msg) = next_ws_msg(&mut session, &mut stream).await {
             match msg {
                 Message::Text(text) => {
                     let frame: GroupClientFrame = match serde_json::from_str(&text) {
