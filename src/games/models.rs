@@ -134,6 +134,75 @@ pub struct SubmitRunReq {
     pub duration_ms: Option<i64>,
 }
 
+/// Body of a join request. `ref`: the username from the invite link the player came from.
+#[derive(Debug, Deserialize, Default)]
+pub struct JoinTournamentReq {
+    #[serde(rename = "ref", default)]
+    pub referrer: Option<String>,
+}
+
+/// One referred player and their referrer (admin referrals).
+#[derive(Debug, sqlx::FromRow)]
+pub struct ReferralRowDb {
+    pub referrer: String,
+    pub referrer_name: Option<String>,
+    pub referrer_image: Option<String>,
+    pub referrer_rank: Option<i64>,
+    pub referrer_best: Option<i64>,
+    pub friend: String,
+    pub friend_name: Option<String>,
+    pub friend_image: Option<String>,
+    pub joined_at: DateTime<Utc>,
+    pub runs: i64,
+    pub best_score: Option<i64>,
+    pub is_new: Option<bool>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ReferredFriend {
+    pub user_name: String,
+    pub name: Option<String>,
+    pub image: Option<String>,
+    pub joined_at: DateTime<Utc>,
+    pub runs: i64,
+    pub best_score: Option<i64>,
+    /// Account created within 3 days before joining.
+    pub is_new: bool,
+    /// Played at least one run: the referral counts.
+    pub counts: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Referrer {
+    pub user_name: String,
+    pub name: Option<String>,
+    pub image: Option<String>,
+    /// The referrer's own place in the tournament (None until they have a score).
+    pub rank: Option<i64>,
+    pub best_score: Option<i64>,
+    pub joined: i64,
+    pub played: i64,
+    pub new_accounts: i64,
+    pub existing_accounts: i64,
+    pub latest_invite_at: DateTime<Utc>,
+    pub friends: Vec<ReferredFriend>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ReferralsSummary {
+    pub referrers: i64,
+    pub joined: i64,
+    pub played: i64,
+    pub new_accounts: i64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ReferralsResp {
+    pub summary: ReferralsSummary,
+    /// Sorted by friends who played, then friends who joined.
+    pub referrers: Vec<Referrer>,
+}
+
 /// A leaderboard place with its best run's anti-cheat details (admin review).
 #[derive(Debug, sqlx::FromRow)]
 pub struct ReviewRowDb {

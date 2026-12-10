@@ -159,9 +159,16 @@ pub async fn tournament_detail(
 pub async fn join_tournament(
     pool: Data<PgPool>,
     path: Path<String>,
+    body: Option<Json<JoinTournamentReq>>,
     claim: ReqData<Claims>,
 ) -> HttpResponse {
     let id = path.into_inner();
+    // Who invited this player, if they came from an invite link. Checked when the entry is
+    // created: it must be another player in this tournament.
+    let referrer = body
+        .and_then(|b| b.into_inner().referrer)
+        .map(|r| r.trim().trim_start_matches('@').to_string())
+        .filter(|r| !r.is_empty() && r.len() <= 50 && *r != claim.user_name);
     let t = match GamesRepo::tournament(&pool, &id).await {
         Ok(Some(t)) => t,
         Ok(None) => return not_found("Tournament not found"),
@@ -172,7 +179,7 @@ pub async fn join_tournament(
         "CANCELLED" => return bad("This tournament was cancelled"),
         _ => return bad("This tournament has ended"),
     }
-    match GamesRepo::join(&pool, &t, &claim.user_name).await {
+    match GamesRepo::join(&pool, &t, &claim.user_name, referrer.as_deref()).await {
         Ok(true) => {}
         Ok(false) => return bad("This tournament is full"),
         Err(e) => return db_err(e, "join"),
@@ -542,6 +549,74 @@ pub async fn admin_tournament_review(
             .collect::<Vec<_>>()),
         Err(e) => db_err(e, "admin review"),
     }
+}
+
+/// Admin: who invited players to a tournament and how many of those friends played.
+#[get("admin/tournaments/{id}/referrals")]
+pub async fn admin_tournament_referrals(
+    pool: Data<PgPool>,
+    path: Path<String>,
+    claim: ReqData<Claims>,
+) -> HttpResponse {
+    if let Some(r) = require_admin(&claim) {
+        return r;
+    }
+    let rows = match GamesRepo::referral_rows(&pool, &path.into_inner()).await {
+        Ok(r) => r,
+        Err(e) => return db_err(e, "admin referrals"),
+    };
+    let mut referrers: Vec<Referrer> = Vec::new();
+    for r in rows {
+        // rows come grouped by referrer
+        if referrers.last().map(|x| x.user_name != r.referrer).unwrap_or(true) {
+            referrers.push(Referrer {
+                user_name: r.referrer.clone(),
+                name: r.referrer_name.clone(),
+                image: r.referrer_image.clone(),
+                rank: r.referrer_rank,
+                best_score: r.referrer_best.filter(|_| r.referrer_rank.is_some()),
+                joined: 0,
+                played: 0,
+                new_accounts: 0,
+                existing_accounts: 0,
+                latest_invite_at: r.joined_at,
+                friends: Vec::new(),
+            });
+        }
+        let ref_entry = referrers.last_mut().unwrap();
+        let is_new = r.is_new.unwrap_or(false);
+        let counts = r.runs > 0;
+        ref_entry.joined += 1;
+        if counts {
+            ref_entry.played += 1;
+        }
+        if is_new {
+            ref_entry.new_accounts += 1;
+        } else {
+            ref_entry.existing_accounts += 1;
+        }
+        if r.joined_at > ref_entry.latest_invite_at {
+            ref_entry.latest_invite_at = r.joined_at;
+        }
+        ref_entry.friends.push(ReferredFriend {
+            user_name: r.friend,
+            name: r.friend_name,
+            image: r.friend_image,
+            joined_at: r.joined_at,
+            runs: r.runs,
+            best_score: r.best_score,
+            is_new,
+            counts,
+        });
+    }
+    referrers.sort_by(|a, b| b.played.cmp(&a.played).then(b.joined.cmp(&a.joined)));
+    let summary = ReferralsSummary {
+        referrers: referrers.len() as i64,
+        joined: referrers.iter().map(|r| r.joined).sum(),
+        played: referrers.iter().map(|r| r.played).sum(),
+        new_accounts: referrers.iter().map(|r| r.new_accounts).sum(),
+    };
+    ok(ReferralsResp { summary, referrers })
 }
 
 /// Admin: one run with its full checkpoint log.

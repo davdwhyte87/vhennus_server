@@ -126,10 +126,14 @@ impl GamesRepo {
 
     /// Joins unless the tournament is full. Returns false when full.
     /// The tournament row is locked while counting, so simultaneous joins can't overfill it.
+    /// `referred_by`: who invited this player (from an invite link). It is saved only when this
+    /// call creates the entry, the referrer is a different player who has joined the same
+    /// tournament; otherwise the player joins with no referrer.
     pub async fn join(
         pool: &PgPool,
         t: &TournamentRow,
         user_name: &str,
+        referred_by: Option<&str>,
     ) -> Result<bool, sqlx::Error> {
         let mut tx = pool.begin().await?;
         sqlx::query("SELECT id FROM tournaments WHERE id = $1 FOR UPDATE")
@@ -137,14 +141,17 @@ impl GamesRepo {
             .execute(&mut *tx)
             .await?;
         let res = sqlx::query(
-            "INSERT INTO tournament_entries (tournament_id, user_name)
-             SELECT $1, $2
+            "INSERT INTO tournament_entries (tournament_id, user_name, referred_by, referred_at)
+             SELECT $1, $2, r.ref, CASE WHEN r.ref IS NULL THEN NULL ELSE NOW() END
+             FROM (SELECT (SELECT e.user_name FROM tournament_entries e
+                           WHERE e.tournament_id = $1 AND e.user_name = $4 AND $4 <> $2) AS ref) r
              WHERE $3 = 0 OR (SELECT COUNT(*) FROM tournament_entries WHERE tournament_id = $1) < $3
              ON CONFLICT DO NOTHING",
         )
         .bind(&t.id)
         .bind(user_name)
         .bind(t.max_players)
+        .bind(referred_by)
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
@@ -266,6 +273,36 @@ impl GamesRepo {
         .execute(pool)
         .await?;
         Ok(())
+    }
+
+    /// Every player who joined a tournament through an invite, with their referrer's details
+    /// (admin referrals view). "New to Vhennus" = account created within 3 days before joining,
+    /// the same window an invite is remembered for.
+    pub async fn referral_rows(pool: &PgPool, tournament_id: &str) -> Result<Vec<ReferralRowDb>, sqlx::Error> {
+        sqlx::query_as::<_, ReferralRowDb>(&format!(
+            "WITH board AS ({BOARD_SELECT}),
+             runs AS (
+                SELECT user_name, COUNT(*) AS n FROM game_runs
+                WHERE tournament_id = $1 AND status = 'SUBMITTED' GROUP BY user_name
+             )
+             SELECT e.referred_by AS referrer, rp.name AS referrer_name, rp.image AS referrer_image,
+                    rb.rank AS referrer_rank, re.best_score AS referrer_best,
+                    e.user_name AS friend, fp.name AS friend_name, fp.image AS friend_image,
+                    e.joined_at, COALESCE(runs.n, 0) AS runs,
+                    CASE WHEN e.best_at IS NULL THEN NULL ELSE e.best_score END AS best_score,
+                    (fp.created_at >= (e.joined_at - INTERVAL '3 days')::timestamp) AS is_new
+             FROM tournament_entries e
+             LEFT JOIN profiles fp ON fp.user_name = e.user_name
+             LEFT JOIN profiles rp ON rp.user_name = e.referred_by
+             LEFT JOIN tournament_entries re ON re.tournament_id = e.tournament_id AND re.user_name = e.referred_by
+             LEFT JOIN board rb ON rb.user_name = e.referred_by
+             LEFT JOIN runs ON runs.user_name = e.user_name
+             WHERE e.tournament_id = $1 AND e.referred_by IS NOT NULL
+             ORDER BY e.referred_by, e.joined_at"
+        ))
+        .bind(tournament_id)
+        .fetch_all(pool)
+        .await
     }
 
     /// Top of a tournament's leaderboard with each player's best run (admin review).

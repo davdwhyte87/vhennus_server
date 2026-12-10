@@ -67,6 +67,7 @@ async fn init_db_pool_x() -> PgPool {
         include_str!("../migrations/20261025000001_vhenncoin_stake.sql"),
         include_str!("../migrations/20261206000001_games_tournaments.sql"),
         include_str!("../migrations/20261209000001_games_run_checkpoints.sql"),
+        include_str!("../migrations/20261210000001_tournament_referrals.sql"),
     ] {
         sqlx::raw_sql(migration)
             .execute(&pool)
@@ -338,6 +339,7 @@ fn configure_services(cfg: &mut ServiceConfig) {
                         .service(games::controller::submit_run)
                         .service(games::controller::my_activity)
                         .service(games::controller::admin_tournament_review)
+                        .service(games::controller::admin_tournament_referrals)
                         .service(games::controller::admin_run_detail)
                         .service(games::controller::admin_list_tournaments)
                         .service(games::controller::admin_create_tournament)
