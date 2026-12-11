@@ -95,19 +95,33 @@ pub async fn game_detail(
     path: Path<String>,
     claim: ReqData<Claims>,
 ) -> HttpResponse {
-    let game = match GamesRepo::game_by_slug(&pool, &path.into_inner()).await {
-        Ok(Some(g)) => g,
-        Ok(None) => return not_found("Game not found"),
+    load_game_detail(&pool, &path.into_inner(), Some(&claim.user_name)).await
+}
+
+/// Public game page (`GET /api/v1/games/detail/{slug}`, no login), so ad visitors can see
+/// a game and its tournaments before signing up. Same data as `game_detail` without the
+/// visitor's own best score; joining and playing stay behind login.
+#[get("detail/{slug}")]
+pub async fn public_game_detail(pool: Data<PgPool>, path: Path<String>) -> HttpResponse {
+    load_game_detail(&pool, &path.into_inner(), None).await
+}
+
+async fn load_game_detail(pool: &PgPool, slug: &str, user_name: Option<&str>) -> HttpResponse {
+    let game = match GamesRepo::game_by_slug(pool, slug).await {
+        // Signed-out visitors only see games that are switched on.
+        Ok(Some(g)) if g.is_active || user_name.is_some() => g,
+        Ok(_) => return not_found("Game not found"),
         Err(e) => return db_err(e, "game detail"),
     };
-    let media = GamesRepo::media(&pool, &game.id).await.unwrap_or_default();
-    let tournaments = match GamesRepo::tournaments_for_game(&pool, &game.id).await {
+    let media = GamesRepo::media(pool, &game.id).await.unwrap_or_default();
+    let tournaments = match GamesRepo::tournaments_for_game(pool, &game.id).await {
         Ok(t) => t.into_iter().map(TournamentView::from_row).collect(),
         Err(e) => return db_err(e, "game tournaments"),
     };
-    let my_best_practice = GamesRepo::best_practice(&pool, &game.id, &claim.user_name)
-        .await
-        .unwrap_or(0);
+    let my_best_practice = match user_name {
+        Some(u) => GamesRepo::best_practice(pool, &game.id, u).await.unwrap_or(0),
+        None => 0,
+    };
     ok(GameDetail {
         game,
         media,

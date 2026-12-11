@@ -363,6 +363,10 @@ fn configure_services(cfg: &mut ServiceConfig) {
         )
         .service(index)
         .service(
+            // Public game pages (no login): ad visitors see the game before signing up.
+            web::scope("api/v1/games").service(games::controller::public_game_detail),
+        )
+        .service(
             web::scope("api/v1/foundation")
                 .service(foundation::controller::join)
                 .service(foundation::controller::join_status)
