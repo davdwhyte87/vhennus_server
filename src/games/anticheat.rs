@@ -23,10 +23,13 @@ const START_SPEED: f64 = 9.0; // m/s at the start of a run
 const RAMP_DELAY_S: f64 = 15.0; // seconds before the speed starts rising
 const RAMP_ACCEL: f64 = 0.217; // m/s per second, up to MID_SPEED
 const MID_SPEED: f64 = 22.0;
-const LATE_ACCEL: f64 = 0.02; // m/s per second, up to TOP_SPEED
-const TOP_SPEED: f64 = 26.0;
-/// Lightning Dash speed (the fastest the runner ever moves).
-const DASH_SPEED: f64 = 34.0;
+const LATE_ACCEL: f64 = 0.02; // m/s per second, up to LATE_SPEED
+const LATE_SPEED: f64 = 26.0;
+const OVERTIME_ACCEL: f64 = 0.015; // m/s per second, up to TOP_SPEED (long runs keep speeding up)
+const TOP_SPEED: f64 = 36.0;
+/// The fastest the runner ever moves: Lightning Dash is capped at 34 m/s, but late in a long run
+/// the normal speed (up to TOP_SPEED) is faster than that.
+const DASH_SPEED: f64 = 36.0;
 
 /// Room for Lightning Dash bursts, network delay and rounding. Generous on purpose:
 /// rejecting a real run is worse than letting a borderline one through.
@@ -61,9 +64,15 @@ pub fn max_distance(ms: i64) -> f64 {
     if left <= 0.0 {
         return d;
     }
-    let p3 = left.min((TOP_SPEED - MID_SPEED) / LATE_ACCEL);
+    let p3 = left.min((LATE_SPEED - MID_SPEED) / LATE_ACCEL);
     d += MID_SPEED * p3 + 0.5 * LATE_ACCEL * p3 * p3;
     left -= p3;
+    if left <= 0.0 {
+        return d;
+    }
+    let p4 = left.min((TOP_SPEED - LATE_SPEED) / OVERTIME_ACCEL);
+    d += LATE_SPEED * p4 + 0.5 * OVERTIME_ACCEL * p4 * p4;
+    left -= p4;
     if left <= 0.0 {
         return d;
     }
@@ -308,11 +317,13 @@ mod tests {
         assert!((max_distance(15_000) - 135.0).abs() < 0.01);
         let six_min = max_distance(357_000);
         assert!(six_min > 7_950.0 && six_min < 8_050.0, "{}", six_min);
-        assert!(max_distance(40 * 60_000) < 69_000.0);
+        // Overtime: the speed keeps rising to 36 m/s (reached ~16 min in), then holds.
+        let forty_min = max_distance(40 * 60_000);
+        assert!(forty_min > 78_000.0 && forty_min < 80_000.0, "{}", forty_min);
         // fastest_possible_ms is the inverse, with the same slack as the score check
         let ms = fastest_possible_ms(69_000);
         assert!(allowed_score(ms) >= 69_000 && allowed_score(ms - 2_000) < 69_000);
-        assert!(ms > 35 * 60_000, "{}", ms);
+        assert!(ms > 30 * 60_000, "{}", ms);
     }
 
     #[test]

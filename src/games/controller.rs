@@ -19,6 +19,9 @@ use crate::shared::response::GenericResp;
 const MAX_SCORE: i64 = 100_000_000;
 /// Shortest believable run.
 const MIN_RUN_MS: i64 = 2_000;
+/// A run still sending checkpoints has its token's expiry pushed back every this many
+/// checkpoints (~30 min at one every 15 s), so runs longer than the token's life still save.
+const KEEP_ALIVE_EVERY: i32 = 120;
 
 pub(crate) fn ok<T: serde::Serialize>(data: T) -> HttpResponse {
     HttpResponse::Ok().json(GenericResp {
@@ -325,18 +328,26 @@ pub async fn checkpoint_run(
         }
     }
     // No `.await` while the entry is held: DashMap locks block the worker thread.
-    let bear_tournament = match runs.get_mut(&run_id) {
+    let (bear_tournament, keep_alive) = match runs.get_mut(&run_id) {
         Some(mut p) => {
             let outcome = p.apply(body.seq, body.distance, body.coins, &body.state, Utc::now());
+            let recorded = outcome == anticheat::CheckpointOutcome::Recorded;
             // A bear can only turn up in a clean tournament run, while actually running.
-            let eligible = outcome == anticheat::CheckpointOutcome::Recorded
+            let eligible = recorded
                 && p.flag.is_none()
                 && body.seq >= bears::MIN_SEQ
                 && body.state == "running";
-            if eligible { p.tournament_id.clone() } else { None }
+            // Every so often, push the run token's expiry back so long runs can still be saved.
+            let keep_alive = recorded && p.count % KEEP_ALIVE_EVERY == 0;
+            (if eligible { p.tournament_id.clone() } else { None }, keep_alive)
         }
-        None => None,
+        None => (None, false),
     };
+    if keep_alive {
+        if let Err(e) = GamesRepo::extend_run(&pool, &run_id).await {
+            error!("games: extend run {}: {}", run_id, e);
+        }
+    }
     let bear = match bear_tournament {
         Some(tid) => bears::maybe_offer(&pool, &tid, &run_id, &claim.user_name).await,
         None => None,

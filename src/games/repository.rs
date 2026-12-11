@@ -350,6 +350,22 @@ impl GamesRepo {
         .await
     }
 
+    /// Keeps a run that is still in play alive: its token now expires `run_ttl()` from now,
+    /// but never more than `max_run()` after it was issued.
+    pub async fn extend_run(pool: &PgPool, run_id: &str) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "UPDATE game_runs
+             SET expires_at = LEAST(NOW() + make_interval(secs => $2), issued_at + make_interval(secs => $3))
+             WHERE id = $1 AND status = 'ISSUED' AND expires_at > NOW()",
+        )
+        .bind(run_id)
+        .bind(run_ttl().num_seconds() as f64)
+        .bind(max_run().num_seconds() as f64)
+        .execute(pool)
+        .await?;
+        Ok(())
+    }
+
     pub async fn finish_run(
         pool: &PgPool,
         run_id: &str,
@@ -488,9 +504,15 @@ impl GamesRepo {
     }
 }
 
-/// How long a run token stays valid.
+/// How long a run token stays valid without checkpoints. While the game keeps sending
+/// checkpoints the expiry is pushed back (see `extend_run`), up to `max_run()`.
 pub fn run_ttl() -> Duration {
     Duration::hours(2)
+}
+
+/// The longest a single run can last and still be saved, however long it keeps checkpointing.
+pub fn max_run() -> Duration {
+    Duration::hours(12)
 }
 
 /// A run issued before the end may still be submitted for this long after it.

@@ -5,8 +5,13 @@
 //! shows the bear on the track, and if the player catches it the page claims the offer here.
 //!
 //! - An admin sets how many bears a tournament has (`bear_total`) and the prize per bear.
-//! - The chance per checkpoint is spread over the time left, so the bears last the whole
-//!   tournament instead of all dropping on day one.
+//! - Bears are released on a schedule, not left to a tiny per-checkpoint chance. A share of
+//!   them is "due" as the tournament goes on (front-loaded, and at least one from the start),
+//!   and the more players have been active in the last 48 hours, the more are due: at least one
+//!   every 48 hours for every `PLAYERS_PER_BEAR` active players. A bear that is due drops to
+//!   whoever is playing within about `DROP_WINDOW_H` of play, instead of trickling out at odds
+//!   so long that hardly anyone ever sees one.
+//! - Players who have already won are less likely to be picked again, so more people see one.
 //! - A bear that isn't caught within a short window goes back into the pool.
 //! - A player can win more than one bear, but only has one on their track at a time.
 //!   Runs flagged by anti-cheat never get one.
@@ -35,6 +40,15 @@ pub const MIN_SEQ: i64 = 2;
 const MAX_CHANCE: f64 = 0.25;
 /// Checkpoints per hour to assume before any runs have been played.
 const FALLBACK_PER_HOUR: f64 = 120.0;
+/// Window used to measure how busy the tournament is (active players and checkpoints).
+const ACTIVE_WINDOW_H: i64 = 48;
+/// For every this many players active in the last 48 hours, at least one bear is released
+/// every 48 hours (on top of the time schedule, never beyond the tournament's total).
+const PLAYERS_PER_BEAR: i64 = 15;
+/// A bear that is due should turn up within about this much play across all players (hours).
+const DROP_WINDOW_H: f64 = 0.5;
+/// Shape of the time schedule: below 1 releases more bears early on.
+const SCHEDULE_CURVE: f64 = 0.75;
 /// How long tournament stats are cached between checkpoints.
 const STATS_TTL_S: u64 = 60;
 
@@ -71,7 +85,11 @@ struct StatsRow {
     is_cancelled: bool,
     /// Won bears plus offers still waiting to be caught.
     taken: i64,
-    /// Checkpoints (from the 2nd of each run) in the last 24 hours.
+    /// Bears won, or offered and still catchable, in the last 48 hours.
+    taken_recent: i64,
+    /// Different players who played this tournament in the last 48 hours.
+    active_players: i64,
+    /// Checkpoints (from the 2nd of each run) in the last 48 hours.
     recent_checkpoints: i64,
 }
 
@@ -98,11 +116,17 @@ async fn stats(pool: &PgPool, tournament_id: &str) -> Result<Option<StatsRow>, s
         "SELECT t.bear_total, t.bear_prize, t.starts_at, t.ends_at, t.is_cancelled,
                 (SELECT COUNT(*) FROM tournament_bears b
                   WHERE b.tournament_id = t.id AND (b.status = 'WON' OR b.expires_at > NOW())) AS taken,
+                (SELECT COUNT(*) FROM tournament_bears b
+                  WHERE b.tournament_id = t.id AND b.offered_at > NOW() - make_interval(hours => $2)
+                    AND (b.status = 'WON' OR b.expires_at > NOW())) AS taken_recent,
+                (SELECT COUNT(DISTINCT r.user_name) FROM game_runs r
+                  WHERE r.tournament_id = t.id AND r.issued_at > NOW() - make_interval(hours => $2)) AS active_players,
                 (SELECT COALESCE(SUM(GREATEST(r.checkpoints - 1, 0)), 0)::BIGINT FROM game_runs r
-                  WHERE r.tournament_id = t.id AND r.issued_at > NOW() - INTERVAL '24 hours') AS recent_checkpoints
+                  WHERE r.tournament_id = t.id AND r.issued_at > NOW() - make_interval(hours => $2)) AS recent_checkpoints
          FROM tournaments t WHERE t.id = $1",
     )
     .bind(tournament_id)
+    .bind(ACTIVE_WINDOW_H as i32)
     .fetch_optional(pool)
     .await?;
     if let (Some(r), Ok(mut c)) = (&row, cache().lock()) {
@@ -111,20 +135,43 @@ async fn stats(pool: &PgPool, tournament_id: &str) -> Result<Option<StatsRow>, s
     Ok(row)
 }
 
-/// Chance that one checkpoint gets a bear: bears left ÷ checkpoints expected before the end.
-fn chance(s: &StatsRow, now: DateTime<Utc>) -> f64 {
+/// How many bears the time schedule has released by `now`: front-loaded, and at least one
+/// from the start so the first bear can be found on day one.
+fn due_by_schedule(s: &StatsRow, now: DateTime<Utc>) -> i64 {
+    let total = s.bear_total as i64;
+    let length = (s.ends_at - s.starts_at).num_seconds().max(1) as f64;
+    let frac = ((now - s.starts_at).num_seconds() as f64 / length).clamp(0.0, 1.0);
+    ((total as f64 * frac.powf(SCHEDULE_CURVE)).ceil() as i64).clamp(1, total)
+}
+
+/// Bears that should be out on tracks right now and aren't yet.
+fn ready(s: &StatsRow, now: DateTime<Utc>) -> i64 {
     let left = s.bear_total as i64 - s.taken;
     if s.bear_total <= 0 || s.is_cancelled || left <= 0 || now < s.starts_at || now >= s.ends_at {
+        return 0;
+    }
+    let by_schedule = due_by_schedule(s, now) - s.taken;
+    // Busy tournaments release bears faster: one per PLAYERS_PER_BEAR active players every 48 h.
+    let by_players = (s.active_players + PLAYERS_PER_BEAR - 1) / PLAYERS_PER_BEAR - s.taken_recent;
+    by_schedule.max(by_players).clamp(0, left)
+}
+
+/// Chance that one checkpoint gets a bear: the bears ready now, spread over the checkpoints
+/// expected in the next `DROP_WINDOW_H` (or until the end, if that's sooner).
+fn chance(s: &StatsRow, now: DateTime<Utc>) -> f64 {
+    let ready = ready(s, now);
+    if ready <= 0 {
         return 0.0;
     }
     let hours_left = ((s.ends_at - now).num_seconds() as f64 / 3600.0).max(0.05);
-    let hours_seen = ((now - s.starts_at).num_seconds() as f64 / 3600.0).clamp(1.0, 24.0);
+    let hours_seen = ((now - s.starts_at).num_seconds() as f64 / 3600.0).clamp(1.0, ACTIVE_WINDOW_H as f64);
     let per_hour = if s.recent_checkpoints > 0 {
         s.recent_checkpoints as f64 / hours_seen
     } else {
         FALLBACK_PER_HOUR
     };
-    (left as f64 / (per_hour * hours_left).max(1.0)).min(MAX_CHANCE)
+    let window = DROP_WINDOW_H.min(hours_left);
+    (ready as f64 / (per_hour * window).max(1.0)).min(MAX_CHANCE)
 }
 
 /// Called on an eligible checkpoint. Rolls the dice and, on a hit, reserves a bear for this run.
@@ -170,9 +217,11 @@ async fn reserve(pool: &PgPool, tournament_id: &str, run_id: &str, user_name: &s
         .await?;
     let Some((total, prize)) = t else { return Ok(None) };
     // `on_track`: this player already has a bear running on their track right now.
-    let (taken, on_track): (i64, i64) = sqlx::query_as(
+    // `my_wins`: bears this player has already won in this tournament.
+    let (taken, on_track, my_wins): (i64, i64, i64) = sqlx::query_as(
         "SELECT COUNT(*) FILTER (WHERE status = 'WON' OR expires_at > NOW()),
-                COUNT(*) FILTER (WHERE user_name = $2 AND status = 'OFFERED' AND expires_at > NOW())
+                COUNT(*) FILTER (WHERE user_name = $2 AND status = 'OFFERED' AND expires_at > NOW()),
+                COUNT(*) FILTER (WHERE user_name = $2 AND status = 'WON')
          FROM tournament_bears WHERE tournament_id = $1",
     )
     .bind(tournament_id)
@@ -180,6 +229,11 @@ async fn reserve(pool: &PgPool, tournament_id: &str, run_id: &str, user_name: &s
     .fetch_one(&mut *tx)
     .await?;
     if taken >= total as i64 || on_track > 0 {
+        return Ok(None);
+    }
+    // Spread the bears around: each win halves a player's odds of being picked again. The bear
+    // stays in the pool for someone else, so this doesn't slow the schedule down.
+    if my_wins > 0 && rand::thread_rng().gen::<f64>() >= 0.5f64.powi(my_wins.min(10) as i32) {
         return Ok(None);
     }
     let id = uuid::Uuid::new_v4().to_string();
@@ -452,16 +506,41 @@ mod tests {
             ends_at: now + Duration::hours(hours_left),
             is_cancelled: false,
             taken,
+            taken_recent: 0,
+            active_players: 0,
             recent_checkpoints: cps,
         }
     }
 
     #[test]
-    fn spreads_bears_over_time_left() {
+    fn first_bear_is_due_from_the_start() {
         let now = Utc::now();
-        // 5 bears, 4 days left, 2,400 eligible checkpoints in the last day → 100 an hour.
-        let p = chance(&row(5, 0, 2_400, 24, 96, now), now);
-        assert!((p - 5.0 / 9_600.0).abs() < 1e-9, "{}", p);
+        // 5 bears, 7-day tournament, 1 hour in, 100 eligible checkpoints an hour.
+        let s = row(5, 0, 100, 1, 167, now);
+        assert_eq!(ready(&s, now), 1);
+        // One bear over the next half hour of play (50 checkpoints) → 1 in 50, not 1 in 16,700.
+        assert!((chance(&s, now) - 1.0 / 50.0).abs() < 1e-9, "{}", chance(&s, now));
+    }
+
+    #[test]
+    fn schedule_releases_more_as_time_passes() {
+        let now = Utc::now();
+        // Halfway through a 4-day tournament: ceil(8 × 0.5^0.75) = 5 bears due.
+        assert_eq!(ready(&row(8, 0, 4_800, 48, 48, now), now), 5);
+        assert_eq!(ready(&row(8, 5, 4_800, 48, 48, now), now), 0);
+        assert_eq!(chance(&row(8, 5, 4_800, 48, 48, now), now), 0.0);
+    }
+
+    #[test]
+    fn active_players_release_bears_faster() {
+        let now = Utc::now();
+        let mut s = row(20, 1, 4_800, 2, 166, now);
+        assert_eq!(ready(&s, now), 0); // the schedule's single early bear is already taken
+        s.active_players = 60; // 60 players in the last 48 h → 4 bears per 48 h
+        s.taken_recent = 1;
+        assert_eq!(ready(&s, now), 3);
+        s.active_players = 1_000; // never more than are left
+        assert_eq!(ready(&s, now), 19);
     }
 
     #[test]
