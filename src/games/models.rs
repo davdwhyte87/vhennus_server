@@ -110,6 +110,9 @@ pub struct TournamentDetail {
     pub my_rank: Option<i64>,
     pub attempts_left: Option<i32>,
     pub podium: Vec<LeaderboardRow>,
+    /// Blue teddy bears in this tournament, if it has any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bears: Option<crate::games::bears::BearInfo>,
 }
 
 #[derive(Debug, Deserialize)]

@@ -112,6 +112,8 @@ pub struct RunProgress {
     pub token_hash: String,
     pub game_id: String,
     pub issued_at: DateTime<Utc>,
+    /// Set for tournament runs (blue teddy bears only appear in those).
+    pub tournament_id: Option<String>,
     pub last_seq: i64,
     pub last_distance: f64,
     pub last_at: DateTime<Utc>,
@@ -137,6 +139,7 @@ impl RunProgress {
             token_hash: token_hash.to_string(),
             game_id: game_id.to_string(),
             issued_at,
+            tournament_id: None,
             last_seq: 0,
             last_distance: 0.0,
             last_at: issued_at,

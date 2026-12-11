@@ -68,6 +68,7 @@ async fn init_db_pool_x() -> PgPool {
         include_str!("../migrations/20261206000001_games_tournaments.sql"),
         include_str!("../migrations/20261209000001_games_run_checkpoints.sql"),
         include_str!("../migrations/20261210000001_tournament_referrals.sql"),
+        include_str!("../migrations/20261211000001_tournament_bears.sql"),
     ] {
         sqlx::raw_sql(migration)
             .execute(&pool)
@@ -343,7 +344,11 @@ fn configure_services(cfg: &mut ServiceConfig) {
                         .service(games::controller::admin_run_detail)
                         .service(games::controller::admin_list_tournaments)
                         .service(games::controller::admin_create_tournament)
-                        .service(games::controller::admin_update_tournament),
+                        .service(games::controller::admin_update_tournament)
+                        .service(games::bears::claim_bear)
+                        .service(games::bears::admin_tournament_bears)
+                        .service(games::bears::admin_set_bears)
+                        .service(games::bears::admin_mark_bear_paid),
                 )
                 .service(
                     web::scope("chat")

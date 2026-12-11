@@ -9,6 +9,7 @@ use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 
 use crate::games::anticheat::{self, RunProgress, RunProgressMap};
+use crate::games::bears;
 use crate::games::models::*;
 use crate::games::repository::{run_ttl, submit_grace, GamesRepo};
 use crate::shared::auth::Claims;
@@ -19,7 +20,7 @@ const MAX_SCORE: i64 = 100_000_000;
 /// Shortest believable run.
 const MIN_RUN_MS: i64 = 2_000;
 
-fn ok<T: serde::Serialize>(data: T) -> HttpResponse {
+pub(crate) fn ok<T: serde::Serialize>(data: T) -> HttpResponse {
     HttpResponse::Ok().json(GenericResp {
         message: "Ok".to_string(),
         server_message: None,
@@ -35,7 +36,7 @@ fn fail(mut builder: actix_web::HttpResponseBuilder, msg: &str) -> HttpResponse 
     })
 }
 
-fn bad(msg: &str) -> HttpResponse {
+pub(crate) fn bad(msg: &str) -> HttpResponse {
     fail(HttpResponse::BadRequest(), msg)
 }
 
@@ -43,12 +44,12 @@ fn not_found(msg: &str) -> HttpResponse {
     fail(HttpResponse::NotFound(), msg)
 }
 
-fn db_err(e: sqlx::Error, ctx: &str) -> HttpResponse {
+pub(crate) fn db_err(e: sqlx::Error, ctx: &str) -> HttpResponse {
     error!("games: {}: {}", ctx, e);
     fail(HttpResponse::InternalServerError(), "Something went wrong, try again")
 }
 
-fn require_admin(claim: &Claims) -> Option<HttpResponse> {
+pub(crate) fn require_admin(claim: &Claims) -> Option<HttpResponse> {
     if claim.role != "ADMIN" {
         return Some(fail(HttpResponse::Forbidden(), "Admin only"));
     }
@@ -62,7 +63,7 @@ fn new_token() -> (String, String) {
     (token.clone(), hash_token(&token))
 }
 
-fn hash_token(token: &str) -> String {
+pub(crate) fn hash_token(token: &str) -> String {
     let digest = Sha256::digest(token.as_bytes());
     digest.iter().map(|b| format!("{:02x}", b)).collect()
 }
@@ -145,7 +146,9 @@ pub async fn tournament_detail(
     let podium = GamesRepo::leaderboard(&pool, &id, 3)
         .await
         .unwrap_or_default();
+    let bears = bears::public_info(&pool, &id, &claim.user_name).await;
     ok(TournamentDetail {
+        bears,
         tournament: TournamentView::from_row(t),
         game,
         my_entry,
@@ -293,7 +296,7 @@ pub async fn checkpoint_run(
         Some(false) => return fail(HttpResponse::Forbidden(), "Not your run"),
         None => {
             // First checkpoint of this run: verify it once against the database.
-            let (game_id, issued_at) =
+            let (game_id, issued_at, tournament_id) =
                 match GamesRepo::issued_run(&pool, &run_id, &claim.user_name, &token_hash).await {
                     Ok(Some(r)) => r,
                     Ok(None) => return bad("This run has ended or expired"),
@@ -301,15 +304,30 @@ pub async fn checkpoint_run(
                 };
             anticheat::prune(&runs, Utc::now());
             runs.entry(run_id.clone()).or_insert_with(|| {
-                RunProgress::new(&claim.user_name, &token_hash, &game_id, issued_at)
+                let mut p = RunProgress::new(&claim.user_name, &token_hash, &game_id, issued_at);
+                p.tournament_id = tournament_id;
+                p
             });
         }
     }
     // No `.await` while the entry is held: DashMap locks block the worker thread.
-    if let Some(mut p) = runs.get_mut(&run_id) {
-        p.apply(body.seq, body.distance, body.coins, &body.state, Utc::now());
-    }
-    ok(true)
+    let bear_tournament = match runs.get_mut(&run_id) {
+        Some(mut p) => {
+            let outcome = p.apply(body.seq, body.distance, body.coins, &body.state, Utc::now());
+            // A bear can only turn up in a clean tournament run, while actually running.
+            let eligible = outcome == anticheat::CheckpointOutcome::Recorded
+                && p.flag.is_none()
+                && body.seq >= bears::MIN_SEQ
+                && body.state == "running";
+            if eligible { p.tournament_id.clone() } else { None }
+        }
+        None => None,
+    };
+    let bear = match bear_tournament {
+        Some(tid) => bears::maybe_offer(&pool, &tid, &run_id, &claim.user_name).await,
+        None => None,
+    };
+    ok(bears::CheckpointResp { bear })
 }
 
 #[post("run/{id}/submit")]

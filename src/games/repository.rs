@@ -242,9 +242,9 @@ impl GamesRepo {
         run_id: &str,
         user_name: &str,
         token_hash: &str,
-    ) -> Result<Option<(String, DateTime<Utc>)>, sqlx::Error> {
-        sqlx::query_as::<_, (String, DateTime<Utc>)>(
-            "SELECT game_id, issued_at FROM game_runs
+    ) -> Result<Option<(String, DateTime<Utc>, Option<String>)>, sqlx::Error> {
+        sqlx::query_as::<_, (String, DateTime<Utc>, Option<String>)>(
+            "SELECT game_id, issued_at, tournament_id FROM game_runs
              WHERE id = $1 AND user_name = $2 AND token_hash = $3
                AND status = 'ISSUED' AND expires_at > NOW()",
         )
