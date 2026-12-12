@@ -69,6 +69,7 @@ async fn init_db_pool_x() -> PgPool {
         include_str!("../migrations/20261209000001_games_run_checkpoints.sql"),
         include_str!("../migrations/20261210000001_tournament_referrals.sql"),
         include_str!("../migrations/20261211000001_tournament_bears.sql"),
+        include_str!("../migrations/20261212000001_bear_hour.sql"),
     ] {
         sqlx::raw_sql(migration)
             .execute(&pool)
@@ -115,6 +116,9 @@ async fn main() -> std::io::Result<()> {
 
     // start daily post job
     //start_jobs(pool.clone()).await;
+
+    // Blue teddy bears: push notifications before and at each tournament's daily Bear Hour.
+    actix_rt::spawn(games::bears::bear_hour_notifier(pool.clone()));
 
     if (config.app_env == "test" || config.app_env == "local") {
         HttpServer::new(move || {

@@ -349,7 +349,7 @@ pub async fn checkpoint_run(
         }
     }
     let bear = match bear_tournament {
-        Some(tid) => bears::maybe_offer(&pool, &tid, &run_id, &claim.user_name).await,
+        Some(tid) => bears::maybe_offer(&pool, runs.get_ref(), &tid, &run_id, &claim.user_name).await,
         None => None,
     };
     ok(bears::CheckpointResp { bear })
