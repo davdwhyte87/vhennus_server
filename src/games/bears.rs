@@ -10,7 +10,8 @@
 //!   out `FINISH_BEFORE_END_S` before the end; after that it climbs fast, so as long as anyone is
 //!   playing the day's bears all go out.
 //! - An offer that isn't caught within `OFFER_TTL_S` goes back into the pool.
-//! - One bear per player per Bear Hour. Runs flagged by anti-cheat never get one.
+//! - A player can win any number of bears, one at a time: a second bear is only offered once the
+//!   first is caught or has got away. Runs flagged by anti-cheat never get one.
 //! - Players see the counts: bears found, bears left, and how many are still out in this Bear Hour.
 //!
 //! Time zones: Bear Hour is worked out in Nigeria's fixed UTC+1 (no daylight saving), never in
@@ -97,7 +98,10 @@ pub struct BearInfo {
     /// How many bears this player has caught in this tournament, and what they're worth.
     pub my_wins: i64,
     pub my_prize: i64,
-    /// This player already caught their bear in the Bear Hour on now.
+    /// How many bears this player has caught in the Bear Hour on now (they can keep winning).
+    pub my_wins_this_hour: i64,
+    /// Deprecated: always false now that a player can win any number of bears. Kept so app
+    /// versions still cached on players' phones keep showing "bears are running loose".
     pub caught_this_hour: bool,
 }
 
@@ -362,12 +366,11 @@ async fn reserve(
         .await?;
     let Some((total, prize)) = t else { return Ok(None) };
     // taken: won, or out and catchable. taken_window: the same, offered in this Bear Hour.
-    // mine_window: this player already caught one this Bear Hour, or has one on their track.
-    let (taken, taken_window, mine_window): (i64, i64, i64) = sqlx::query_as(
+    // mine_open: this player already has a bear on their track (one at a time; no cap on wins).
+    let (taken, taken_window, mine_open): (i64, i64, i64) = sqlx::query_as(
         "SELECT COUNT(*) FILTER (WHERE status = 'WON' OR expires_at > NOW()),
                 COUNT(*) FILTER (WHERE offered_at >= $3 AND offered_at < $4 AND (status = 'WON' OR expires_at > NOW())),
-                COUNT(*) FILTER (WHERE user_name = $2 AND (expires_at > NOW()
-                                   OR (status = 'WON' AND offered_at >= $3 AND offered_at < $4)))
+                COUNT(*) FILTER (WHERE user_name = $2 AND status = 'OFFERED' AND expires_at > NOW())
          FROM tournament_bears WHERE tournament_id = $1",
     )
     .bind(tournament_id)
@@ -376,7 +379,7 @@ async fn reserve(
     .bind(w.end)
     .fetch_one(&mut *tx)
     .await?;
-    if taken >= total as i64 || taken_window >= quota || mine_window > 0 {
+    if taken >= total as i64 || taken_window >= quota || mine_open > 0 {
         return Ok(None);
     }
     let id = uuid::Uuid::new_v4().to_string();
@@ -444,7 +447,8 @@ pub async fn public_info(pool: &PgPool, tournament_id: &str, user_name: &str) ->
         left_this_hour,
         my_wins: mine.0,
         my_prize: mine.1,
-        caught_this_hour: live && mine.2 > 0,
+        my_wins_this_hour: if live { mine.2 } else { 0 },
+        caught_this_hour: false,
     })
 }
 
